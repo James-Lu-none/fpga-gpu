@@ -64,6 +64,7 @@ run compiler-configure 300 cmake -S "$compiler" -B "$compiler/build" \
 run compiler-build 600 cmake --build "$compiler/build" --parallel "$jobs"
 run firmware-build 300 make -C "$firmware" -j"$jobs"
 run driver-build 300 make -C "$driver" -j"$jobs" KDIR="$kdir"
+run benchmark-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_compare_dma_benchmark.py
 cd "$firmware"
 run firmware-load 90 ./load_fw "$resource"
 run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" queue_mode=0
@@ -109,10 +110,18 @@ environment = {
     'pci_link_width': read(pci / 'current_link_width'),
     'iterations_per_worker': 32,
     'warmup_per_worker': 4,
-    'latency_scope': 'synchronous ioctl including resource preparation, waiting and cleanup',
+    'benchmark_modes': ['sync', 'async-depth1', 'async-depth4'],
+    'latency_scope': {'sync': 'complete ioctl', 'async': 'submit start through WAIT result'},
 }
 Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
 PY
-run benchmark_dma 120 ./benchmark_dma --iterations 32 --warmup 4 --csv "$logs/dma-benchmark.csv"
-cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/benchmark_dma-dma-stats.log"
-echo 'PASS: DMA benchmark completed (performance recorded; correctness enforced)'
+for variant in sync async-depth1 async-depth4; do
+    options=()
+    if [[ $variant == async-depth1 ]]; then options=(--async --depth 1); fi
+    if [[ $variant == async-depth4 ]]; then options=(--async --depth 4); fi
+    run "benchmark_dma-$variant" 120 ./benchmark_dma "${options[@]}" \
+        --iterations 32 --warmup 4 --csv "$logs/dma-benchmark-$variant.csv"
+    cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/benchmark_dma-$variant-dma-stats.log"
+done
+run benchmark-comparison 30 python3 ./compare_dma_benchmark.py "$logs"
+echo 'PASS: 60 DMA benchmark cases compared (performance recorded; correctness enforced)'

@@ -378,6 +378,19 @@ def hardware_test_main():
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
+    # Copy only named report files; never extract arbitrary archive paths.
+    names = ['dma-benchmark-comparison.csv', 'dma-benchmark-comparison.md',
+             'dma-benchmark-environment.json']
+    names += [f'dma-benchmark-{mode}.csv' for mode in ('sync', 'async-depth1', 'async-depth4')]
+    with tarfile.open(logs / 'dut-results.tar.gz') as archive:
+        for name in names:
+            with archive.extractfile('results/' + name) as source:
+                (logs / name).write_bytes(source.read())
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a') as stream:
+            stream.write((logs / 'dma-benchmark-comparison.md').read_text())
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
