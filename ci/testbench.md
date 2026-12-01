@@ -4,16 +4,17 @@
 2. Power on B through Arduino on runner A and wait for SSH.
 3. `load-bitstream`: verify the binary checksum, remove the unbound PCIe endpoint and program the selected Flash/SRAM target.
 4. `pcie-ready`: rescan for 30 seconds and verify one `10ee:7021` endpoint, live config-space response, assigned BAR0/BAR1 and no bound driver. On readiness/SSH failure, capture available diagnostics and power-cycle B once, then verify again. SRAM mode reloads the same verified binary after the power cycle; Flash mode boots the programmed image.
-5. `hardware-test`: build the compiler, firmware and driver on B; load firmware/module and run DMA, buffer copy, vector add, matrix multiplication, occupancy and branch divergence tests.
+5. `hardware-test`: build the compiler, firmware and driver on B; load firmware/module and run DMA IRQ/recovery, concurrent DMA, OpenCL and unbind/rebind tests. Then run the DMA benchmark across four sizes and five direction/contention scenarios. Data correctness, IRQ delivery and resource release are gates; performance is recorded without a speed threshold.
 6. Collect UART, dmesg and test results; unload the module and shut B down after success or failure. Multiple devices or an already-bound driver fail without automatic recovery.
 
 - A uses `/dev/ttyACM0` at 9600 baud and `/opt/Xilinx/2026.1/Vivado_Lab/settings64.sh`.
 - SSH uses `/home/github-runner/.ssh/pve-core` and `user@10.0.0.7`; B needs passwordless sudo and running-kernel headers.
 - B captures `/dev/ttyUSB0` at 115200 baud. Close other serial monitors.
 - `ci/testbench.py` handles A-side control, deployment and evidence collection. `ci/dut.py` handles B PCIe/UART operations; `ci/hardware-test.sh` builds and tests on B.
-- Only `top.bin` is uploaded. Logs remain at `/home/github-runner/ci-artifacts/OWNER/REPO/RUN/ATTEMPT/KIND`; deployed B workspaces remain under `/tmp/fpgagpu-ci.*`.
+- Hardware reports are uploaded on success and failure as `hardware-test-reports-ATTEMPT`. `dut-results.tar.gz` includes the benchmark CSV, log, environment metadata, DMA stats and dmesg. Local copies remain at `/home/github-runner/ci-artifacts/OWNER/REPO/RUN/ATTEMPT/KIND`; deployed B workspaces remain under `/tmp/fpgagpu-ci.*`.
 - `pcie-ready/pcie.log` and `recovery.json` preserve the direct result and fallback outcome. Actions step summary also reports whether a power cycle was needed.
 - See `changelog.md` for root causes, archived diagnostics and review bases.
+- Driver tests and benchmark source stay in `fpga-gpu-driver/tests/`; see its `README.md` for metrics, VRAM ranges and manual commands. RTL simulation stays in `fpga-gpu-hardware/sim/`.
 
 B build dependencies:
 

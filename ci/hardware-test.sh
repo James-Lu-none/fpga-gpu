@@ -33,6 +33,9 @@ finish() {
     trap - EXIT
     set +e
     timeout --kill-after=5 15 dmesg --color=never > "$logs/dmesg-after.log" 2>&1
+    if [[ -r /sys/class/fpgagpu_class/fpgagpu0/dma_stats ]]; then
+        cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/dma-stats-final.log"
+    fi
     find "$driver/tests" -maxdepth 1 -type f \( -name '*_cpu.bin' -o -name '*_gpu.bin' \) -exec cp {} "$logs/" \;
     if (( loaded )); then
         run module-unload 30 rmmod fpgagpu_driver
@@ -80,3 +83,36 @@ for test in "${tests[@]}"; do
     cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/$test-dma-stats.log"
 done
 echo "PASS: ${#tests[@]} hardware tests completed"
+
+# Preserve the environment alongside metrics; PCIe link differences affect bandwidth.
+python3 - "$resource" "$logs/dma-benchmark-environment.json" <<'PY'
+import json
+import os
+import platform
+from pathlib import Path
+import sys
+
+pci = Path(sys.argv[1]).parent
+def read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+environment = {
+    'kernel': platform.release(),
+    'architecture': platform.machine(),
+    'logical_cpus': os.cpu_count(),
+    'cpu0_governor': read(Path('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor')),
+    'pci_device': pci.name,
+    'pci_link_speed': read(pci / 'current_link_speed'),
+    'pci_link_width': read(pci / 'current_link_width'),
+    'iterations_per_worker': 32,
+    'warmup_per_worker': 4,
+    'latency_scope': 'synchronous ioctl including resource preparation, waiting and cleanup',
+}
+Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
+PY
+run benchmark_dma 120 ./benchmark_dma --iterations 32 --warmup 4 --csv "$logs/dma-benchmark.csv"
+cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/benchmark_dma-dma-stats.log"
+echo 'PASS: DMA benchmark completed (performance recorded; correctness enforced)'
