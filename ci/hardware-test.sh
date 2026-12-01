@@ -76,7 +76,7 @@ done
     echo 'ERROR: Driver did not bind/create /dev/fpgagpu0.'; exit 1;
 }
 cd "$driver/tests"
-tests=(test_dma_irq test_dma test_opencl_buffer_copy test_opencl_vector_add test_opencl_matmul \
+tests=(test_dma_irq test_dma_async test_dma test_opencl_buffer_copy test_opencl_vector_add test_opencl_matmul \
        test_opencl_matmul_occupancy test_opencl_branch_divergence test_dma_unbind)
 for test in "${tests[@]}"; do
     run "$test" 120 "./$test"
