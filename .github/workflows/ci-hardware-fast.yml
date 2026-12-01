@@ -164,11 +164,11 @@ jobs:
           mkdir -p artifacts/hardware-test
           set -o pipefail
           python3 -u ci/testbench.py hardware-test 2>&1 | tee artifacts/hardware-test/testing.log
-      - name: Upload hardware test failure reports
+      - name: Upload hardware test reports
         uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
-          name: hardware-test-failure-reports-${{ github.run_attempt }}
+          name: hardware-test-reports-${{ github.run_attempt }}
           path: artifacts/hardware-test/
           retention-days: 7
       - name: Preserve hardware test diagnostics locally
