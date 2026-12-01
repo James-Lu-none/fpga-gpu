@@ -16,6 +16,21 @@
 - See `changelog.md` for root causes, archived diagnostics and review bases.
 - Driver tests and benchmark source stay in `fpga-gpu-driver/tests/`; see its `README.md` for metrics, VRAM ranges and manual commands. RTL simulation stays in `fpga-gpu-hardware/sim/`.
 
+## Fixed-bitstream reuse
+
+The fast workflow keeps `last-prepared.bin` below
+`LOCAL_ARTIFACT_ROOT/OWNER/REPO/bitstream-cache/` on the Vivado runner. The
+testbench runner separately stores the last successfully programmed and verified
+Flash binary in a target-specific subdirectory. An identical SHA-256 skips the
+entire `load-bitstream` job and proceeds from power-on directly to `pcie-ready`.
+This trusts the recorded Flash contents; there is no extra board-image query.
+
+Programming invalidates the old record first and publishes a new one only after
+successful Flash erase/write/verify/boot. PCIe readiness failure invalidates it.
+SRAM runs always program. `force_reprogram` bypasses reuse when requested; after
+manual Flash programming, use that input or delete the corresponding cached
+`last-flash.bin`. All workflows share the existing exclusive testbench reservation.
+
 B build dependencies:
 
 ```bash

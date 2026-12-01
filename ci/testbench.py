@@ -16,6 +16,7 @@ import subprocess
 import tarfile
 import termios
 import time
+from bitstream_cache import BitstreamCache
 
 HERE = Path(__file__).resolve().parent
 
@@ -290,6 +291,9 @@ def load_main(args):
     bundle = args.bundle.resolve()
     verify_binary(bundle, args.source_sha, args.bin_sha256)
     lab = find_vivado_lab()
+    cache = BitstreamCache()
+    # A failed erase/write must never leave the previous success eligible for reuse.
+    cache.invalidate()
     logs = Path('artifacts/testbench').resolve()
     logs.mkdir(parents=True, exist_ok=True)
     # Power-on is a separate job. Check state without turning the DUT on here.
@@ -303,6 +307,8 @@ def load_main(args):
             run_logged(dut_command(remote, 'prepare'), 30)
             run_logged(program_command(lab, 'program', bundle, logs, args.program_mode),
                        600 if args.program_mode == 'flash' else 180)
+        if args.program_mode == 'flash':
+            cache.remember(bundle / 'top.bin', args.bin_sha256)
         log(f'PASS: {args.program_mode.upper()} programming; PCIe validation runs in the pcie-ready job')
     finally:
         controller.close()
@@ -342,6 +348,8 @@ def pcie_ready_main(args):
         result['result'] = 'passed'
         log(f'PASS: PCIe ready; direct={result["direct"]}; recovery={result["recovery"]}')
     finally:
+        if result['result'] != 'passed':
+            BitstreamCache().invalidate()
         (logs / 'recovery.json').write_text(json.dumps(result, indent=2) + '\n')
         summary = os.environ.get('GITHUB_STEP_SUMMARY')
         if summary:
