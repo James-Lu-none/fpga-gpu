@@ -33,6 +33,19 @@ returns mean completed, while new SUBMIT returns mean accepted. Both endpoints,
 remaining drain and actual backpressure are recorded; total throughput remains
 bytes divided by full-batch time. See the driver's `tests/DMA_BATCH.md`.
 
+After downloading both `hardware-test-reports` artifacts:
+
+```sh
+python3 ci/compare-dma-batches.py artifacts/dma-batch-old artifacts/dma-batch-new \
+  --output artifacts/dma-batch-comparison
+```
+
+The comparison rejects incomplete matrices, changed N/M/bytes, profiling enabled
+on one side, changed harness/compiler or different recorded kernel/PCIe/CPU
+settings. CSV retains every repetition. Markdown compares medians of batch
+submission and completion separately, including new sync as a regression control.
+An earlier submission endpoint does not establish higher DMA throughput.
+
 Hardware CI additionally runs 456 fixed-byte matrix cells with independent device
 contexts: 1/2/4/8/16 processes at 256 B, 4 KiB and 1 MiB, plus 32/64 processes at
 256 B and 4 KiB. All cells transfer exactly 32 MiB total across the processes.

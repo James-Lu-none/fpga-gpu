@@ -30,6 +30,7 @@ python3 -m unittest discover -s fpga-gpu-driver/tests -p test_compare_dma_benchm
 python3 -m unittest discover -s fpga-gpu-driver/tests -p test_dma_matrix.py
 python3 -m unittest discover -s fpga-gpu-driver/tests -p test_dma_submission.py
 python3 -m unittest discover -s ci -p test_testbench_deploy.py
+python3 -m unittest discover -s ci -p test_dma_batch_data.py
 kdir=$(find /usr/src -maxdepth 1 -type d -name 'linux-headers-*-generic' | sort -V | tail -n1)
 test -n "$kdir"
 printf '%s\n' "$kdir" > artifacts/software/kernel-headers.txt
