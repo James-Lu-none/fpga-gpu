@@ -65,6 +65,7 @@ run compiler-build 600 cmake --build "$compiler/build" --parallel "$jobs"
 run firmware-build 300 make -C "$firmware" -j"$jobs"
 run driver-build 300 make -C "$driver" -j"$jobs" KDIR="$kdir"
 run benchmark-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_compare_dma_benchmark.py
+run matrix-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_matrix.py
 cd "$firmware"
 run firmware-load 90 ./load_fw "$resource"
 run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" queue_mode=0
@@ -127,3 +128,5 @@ for variant in sync async-depth1 async-depth4; do
 done
 run benchmark-comparison 30 python3 ./compare_dma_benchmark.py "$logs"
 echo 'PASS: 60 DMA benchmark cases compared (performance recorded; correctness enforced)'
+run dma-matrix-smoke 600 python3 -u ./run_dma_matrix.py --processes 1,2 \
+    --sizes 4096,1048576 --depths 1,8 --total-bytes 8388608 --output "$logs/dma-matrix"
