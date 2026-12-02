@@ -86,6 +86,7 @@ if (( ! legacy_dma )); then
     run benchmark-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_compare_dma_benchmark.py
 fi
 run matrix-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_matrix.py
+run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
 run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
 run firmware-load 90 ./load_fw "$resource"
@@ -143,7 +144,7 @@ if [[ -f "$root/ci/dma-batch.json" ]]; then
     run_stream dma-batch 1800 python3 -u "$root/ci/dma-batch.py" "$driver" "$logs" "$root/ci/dma-batch.json"
     exit 0
 fi
-run test_dma_profile 120 python3 ./test_dma_profile.py
+run test_dma_profile 240 python3 ./test_dma_profile.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
 for variant in sync async-depth1 async-depth4; do
     options=()
@@ -157,3 +158,8 @@ run benchmark-comparison 30 python3 ./compare_dma_benchmark.py "$logs"
 echo 'PASS: 60 DMA benchmark cases compared (performance recorded; correctness enforced)'
 run_stream dma-matrix 1800 python3 -u ./run_dma_matrix.py --extra-processes 32,64 \
     --output "$logs/dma-matrix"
+
+# Diagnose observer cost separately from the full all-features scaling matrix.
+run_stream dma-feature-matrix 900 python3 -u ./run_dma_matrix.py \
+    --processes 1,16 --sizes 4096,1048576 --depths 64 --modes h2c c2h duplex \
+    --profile-modes stages locks pmon memory all --output "$logs/dma-feature-matrix"

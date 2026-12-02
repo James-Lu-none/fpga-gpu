@@ -392,6 +392,12 @@ def hardware_test_main():
     matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks', 'kernel-stages', 'hardware')]
     names += ['dma-matrix/' + name for name in matrix_names]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
+        # Older historical harnesses do not produce the optional memory reports.
+        for prefix in ('dma-matrix', 'dma-feature-matrix'):
+            for name in (*matrix_names, 'memory.csv', 'tradeoffs.csv', 'tradeoffs.md'):
+                report_name = prefix + '/' + name
+                if report_name not in names and 'results/' + report_name in archive.getnames():
+                    names.append(report_name)
         for name in names:
             with archive.extractfile('results/' + name) as source:
                 (logs / name).parent.mkdir(parents=True, exist_ok=True)
@@ -402,6 +408,9 @@ def hardware_test_main():
             if not batch_run:
                 stream.write((logs / 'dma-benchmark-comparison.md').read_text())
             stream.write('\n' + (logs / 'dma-matrix/summary.md').read_text())
+            feature_summary = logs / 'dma-feature-matrix/tradeoffs.md'
+            if feature_summary.exists():
+                stream.write('\n' + feature_summary.read_text())
 
 
 def main():

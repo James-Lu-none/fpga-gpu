@@ -28,6 +28,7 @@ make -C fpga-gpu-firmware -j"$jobs"
 make -C fpga-gpu-driver -j"$jobs" umd_lib user_tests
 python3 -m unittest discover -s fpga-gpu-driver/tests -p test_compare_dma_benchmark.py
 python3 -m unittest discover -s fpga-gpu-driver/tests -p test_dma_matrix.py
+python3 -m unittest discover -s fpga-gpu-driver/tests -p test_dma_observability.py
 python3 -m unittest discover -s fpga-gpu-driver/tests -p test_dma_submission.py
 python3 -m unittest discover -s ci -p test_testbench_deploy.py
 python3 -m unittest discover -s ci -p test_dma_batch_data.py
