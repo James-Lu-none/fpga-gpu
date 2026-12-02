@@ -84,6 +84,8 @@ for test in "${tests[@]}"; do
     cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/$test-dma-stats.log"
 done
 echo "PASS: ${#tests[@]} hardware tests completed"
+run test_dma_profile 120 python3 ./test_dma_profile.py
+cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
 
 # Preserve the environment alongside metrics; PCIe link differences affect bandwidth.
 python3 - "$resource" "$logs/dma-benchmark-environment.json" <<'PY'
