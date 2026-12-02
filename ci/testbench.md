@@ -88,3 +88,15 @@ B build dependencies:
 sudo apt-get install build-essential cmake clang-18 llvm-18-dev zlib1g-dev libzstd-dev \
   gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf linux-headers-$(uname -r) kmod
 ```
+
+## DMA observability
+
+The default matrix now also exports `memory.csv` and `tradeoffs.csv`/`.md`.
+A separate 144-cell `dma-feature-matrix/` compares bare runs with stages, locks,
+PMON, memory and all features independently at 1/16 processes, 4 KiB/1 MiB,
+sync/async-depth64 and H2C/C2H/duplex. The reports distinguish diagnostic overhead
+from bare async-versus-sync throughput, submission time and memory costs.
+Pinned references, user RSS/PSS, mappings, quota and requested kernel bytes are
+separate views with overlap; the driver documentation defines their boundaries.
+The hardware profiling smoke test checks all five modes and failed-request
+resource cleanup. These reports are collected into the real workflow artifact.
