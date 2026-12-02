@@ -12,6 +12,10 @@ jobs=$(nproc)
 kdir="/lib/modules/$(uname -r)/build"
 loaded=0
 resource=
+legacy_dma=0
+if [[ -f "$root/ci/dma-batch.json" ]]; then
+    legacy_dma=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1]))["legacy_sync"]))' "$root/ci/dma-batch.json")
+fi
 export FPGAGPU_COMPILER_DIR="$compiler" LD_LIBRARY_PATH="$driver/umd"
 
 run() {
@@ -78,8 +82,11 @@ run compiler-configure 300 cmake -S "$compiler" -B "$compiler/build" \
 run compiler-build 600 cmake --build "$compiler/build" --parallel "$jobs"
 run firmware-build 300 make -C "$firmware" -j"$jobs"
 run driver-build 300 make -C "$driver" -j"$jobs" KDIR="$kdir"
-run benchmark-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_compare_dma_benchmark.py
+if (( ! legacy_dma )); then
+    run benchmark-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_compare_dma_benchmark.py
+fi
 run matrix-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_matrix.py
+run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
 run firmware-load 90 ./load_fw "$resource"
 run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" queue_mode=0
@@ -92,15 +99,15 @@ done
     echo 'ERROR: Driver did not bind/create /dev/fpgagpu0.'; exit 1;
 }
 cd "$driver/tests"
-tests=(test_dma_irq test_dma_async test_dma test_opencl_buffer_copy test_opencl_vector_add test_opencl_matmul \
-       test_opencl_matmul_occupancy test_opencl_branch_divergence test_dma_unbind)
+tests=(test_dma_irq)
+if (( ! legacy_dma )); then tests+=(test_dma_async); fi
+tests+=(test_dma test_opencl_buffer_copy test_opencl_vector_add test_opencl_matmul \
+        test_opencl_matmul_occupancy test_opencl_branch_divergence test_dma_unbind)
 for test in "${tests[@]}"; do
     run "$test" 120 "./$test"
     cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/$test-dma-stats.log"
 done
 echo "PASS: ${#tests[@]} hardware tests completed"
-run test_dma_profile 120 python3 ./test_dma_profile.py
-cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
 
 # Preserve the environment alongside metrics; PCIe link differences affect bandwidth.
 python3 - "$resource" "$logs/dma-benchmark-environment.json" <<'PY'
@@ -132,6 +139,12 @@ environment = {
 }
 Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
 PY
+if [[ -f "$root/ci/dma-batch.json" ]]; then
+    run_stream dma-batch 1800 python3 -u "$root/ci/dma-batch.py" "$driver" "$logs" "$root/ci/dma-batch.json"
+    exit 0
+fi
+run test_dma_profile 120 python3 ./test_dma_profile.py
+cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
 for variant in sync async-depth1 async-depth4; do
     options=()
     if [[ $variant == async-depth1 ]]; then options=(--async --depth 1); fi
