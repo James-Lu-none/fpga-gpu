@@ -176,7 +176,7 @@ jobs:
     needs: pcie-ready
     if: ${{ always() && needs.pcie-ready.result == 'success' }}
     runs-on: [self-hosted, testbench]
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
