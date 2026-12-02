@@ -17,6 +17,29 @@
 - Driver tests and benchmark source stay in `fpga-gpu-driver/tests/`; see its `README.md` for metrics, VRAM ranges and manual commands. RTL simulation stays in `fpga-gpu-hardware/sim/`.
 - Successful reports include three raw CSV files plus a comparison CSV/Markdown table, also shown in the Actions job summary. Comparisons require identical workload/sample counts. Async submit-to-reap latency includes queueing; process CPU time excludes the kernel worker and is not a total CPU-cost comparison.
 
+## Process scaling matrix
+
+Hardware CI additionally runs 456 fixed-byte matrix cells with independent device
+contexts: 1/2/4/8/16 processes at 256 B, 4 KiB and 1 MiB, plus 32/64 processes at
+256 B and 4 KiB. All cells transfer exactly 32 MiB total across the processes.
+Each direction mode (H2C/C2H/duplex) runs synchronously and at async depths 1/8/64,
+paired with profiling off/on. Requested depth can be limited by work per process
+or pinned-memory budgets; reports preserve actual slots and peak occupancy.
+
+`dma-matrix/` in the hardware artifact contains aggregate/per-PID/per-CPU CSV,
+native kernel lock contention, ioctl/completion/queue timing, raw hardware PMON,
+metadata, all cell results and a Markdown summary. Per-cell logs remain in
+`dut-results.tar.gz`. The summary separates bare performance from instrumented
+diagnostics and reports the profiling time change. Lost/invalid measurements,
+payload errors, missing IRQs, new DMA errors/timeouts or unreleased resources
+fail the run. Throughput has no speed threshold.
+
+The matrix has a 30-minute limit; its child process groups are terminated on
+failure before module unload. Hardware-test SSH and job limits allow additional
+build, regression and artifact-collection time. Metric definitions, limitations
+and larger/repeated manual grids are in
+[`fpga-gpu-driver/tests/DMA_MATRIX.md`](../fpga-gpu-driver/tests/DMA_MATRIX.md).
+
 ## Fixed-bitstream reuse
 
 The fast workflow keeps `last-prepared.bin` below
