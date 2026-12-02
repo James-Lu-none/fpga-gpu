@@ -7,6 +7,10 @@ on:
       - 'release/**'
   workflow_dispatch:
     inputs:
+      build_only:
+        description: 'Build the bitstream without programming or testing the DUT'
+        type: boolean
+        default: false
       program_mode:
         description: 'FPGA target: SRAM or persistent configuration Flash'
         type: choice
@@ -138,6 +142,7 @@ jobs:
 
   power-on:
     needs: bitstream
+    if: ${{ !inputs.build_only }}
     runs-on: [self-hosted, testbench]
     timeout-minutes: 5
     steps:
