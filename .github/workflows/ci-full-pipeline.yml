@@ -209,7 +209,7 @@ jobs:
   hardware-test:
     needs: pcie-ready
     runs-on: [self-hosted, testbench]
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

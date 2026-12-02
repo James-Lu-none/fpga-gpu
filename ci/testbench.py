@@ -368,7 +368,7 @@ def hardware_test_main():
     try:
         with capture_uart(remote, logs):
             command = shlex.join(['sudo', '-n', 'bash', f'{remote}/ci/hardware-test.sh'])
-            run_logged(ssh + [command], 1800)
+            run_logged(ssh + [command], 2400)
     finally:
         # Preserve remote logs even when a test or module load fails.
         with (logs / 'dut-results.tar.gz').open('wb') as output:
@@ -382,14 +382,19 @@ def hardware_test_main():
     names = ['dma-benchmark-comparison.csv', 'dma-benchmark-comparison.md',
              'dma-benchmark-environment.json']
     names += [f'dma-benchmark-{mode}.csv' for mode in ('sync', 'async-depth1', 'async-depth4')]
+    matrix_names = ['summary.md', 'metadata.json', 'results.jsonl']
+    matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks', 'kernel-stages', 'hardware')]
+    names += ['dma-matrix/' + name for name in matrix_names]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
             with archive.extractfile('results/' + name) as source:
+                (logs / name).parent.mkdir(parents=True, exist_ok=True)
                 (logs / name).write_bytes(source.read())
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
             stream.write((logs / 'dma-benchmark-comparison.md').read_text())
+            stream.write('\n' + (logs / 'dma-matrix/summary.md').read_text())
 
 
 def main():

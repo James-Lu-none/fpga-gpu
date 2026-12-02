@@ -28,6 +28,20 @@ run() {
     fi
 }
 
+# Long matrices keep their per-cell progress visible in Actions and on the DUT.
+run_stream() {
+    local name=$1 limit=$2 rc
+    shift 2
+    echo "RUN: $name: $*"
+    if timeout --kill-after=30 "$limit" "$@" 2>&1 | tee "$logs/$name.log"; then
+        echo "PASS: $name"
+    else
+        rc=$?
+        echo "FAIL: $name (exit=$rc)"
+        return "$rc"
+    fi
+}
+
 finish() {
     local rc=$? unload_rc=0
     trap - EXIT
@@ -128,5 +142,5 @@ for variant in sync async-depth1 async-depth4; do
 done
 run benchmark-comparison 30 python3 ./compare_dma_benchmark.py "$logs"
 echo 'PASS: 60 DMA benchmark cases compared (performance recorded; correctness enforced)'
-run dma-matrix-smoke 600 python3 -u ./run_dma_matrix.py --processes 1,2 \
-    --sizes 4096,1048576 --depths 1,8 --total-bytes 8388608 --output "$logs/dma-matrix"
+run_stream dma-matrix 1800 python3 -u ./run_dma_matrix.py --extra-processes 32,64 \
+    --output "$logs/dma-matrix"
