@@ -382,6 +382,9 @@ def hardware_test_main():
     names = ['dma-benchmark-comparison.csv', 'dma-benchmark-comparison.md',
              'dma-benchmark-environment.json']
     names += [f'dma-benchmark-{mode}.csv' for mode in ('sync', 'async-depth1', 'async-depth4')]
+    batch_run = (HERE / 'dma-batch.json').exists()
+    if batch_run:
+        names = ['dma-benchmark-environment.json', 'dma-batch-provenance.json', 'dma-kernel-reference.json']
     matrix_names = ['summary.md', 'metadata.json', 'results.jsonl']
     matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks', 'kernel-stages', 'hardware')]
     names += ['dma-matrix/' + name for name in matrix_names]
@@ -393,7 +396,8 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-benchmark-comparison.md').read_text())
+            if not batch_run:
+                stream.write((logs / 'dma-benchmark-comparison.md').read_text())
             stream.write('\n' + (logs / 'dma-matrix/summary.md').read_text())
 
 

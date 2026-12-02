@@ -19,6 +19,20 @@
 
 ## Process scaling matrix
 
+Focused `test/hw**` branches can include `ci/dma-batch.json` to select fixed
+operations per process and repeat bare runs. This bypasses the default profiled
+matrix/thread comparison after functional regressions. `ci/dma-batch.py` verifies
+every recorded KMD/UAPI source hash against `tests/dma-kernel-reference.json` and
+archives compiler, shared benchmark-source hashes and configuration. Historical
+sync-only branches skip unsupported async/profiling tests; they retain the real
+IRQ, DMA, OpenCL and unbind/rebind regressions.
+
+Submission time ends at the latest final successful ioctl return among the N
+processes. Full-batch time ends after all N*M operations complete/reap. Old sync
+returns mean completed, while new SUBMIT returns mean accepted. Both endpoints,
+remaining drain and actual backpressure are recorded; total throughput remains
+bytes divided by full-batch time. See the driver's `tests/DMA_BATCH.md`.
+
 Hardware CI additionally runs 456 fixed-byte matrix cells with independent device
 contexts: 1/2/4/8/16 processes at 256 B, 4 KiB and 1 MiB, plus 32/64 processes at
 256 B and 4 KiB. All cells transfer exactly 32 MiB total across the processes.

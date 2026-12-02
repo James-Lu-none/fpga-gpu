@@ -28,6 +28,7 @@ make -C fpga-gpu-firmware -j"$jobs"
 make -C fpga-gpu-driver -j"$jobs" umd_lib user_tests
 python3 -m unittest discover -s fpga-gpu-driver/tests -p test_compare_dma_benchmark.py
 python3 -m unittest discover -s fpga-gpu-driver/tests -p test_dma_matrix.py
+python3 -m unittest discover -s fpga-gpu-driver/tests -p test_dma_submission.py
 kdir=$(find /usr/src -maxdepth 1 -type d -name 'linux-headers-*-generic' | sort -V | tail -n1)
 test -n "$kdir"
 printf '%s\n' "$kdir" > artifacts/software/kernel-headers.txt
