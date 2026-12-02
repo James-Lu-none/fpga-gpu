@@ -236,7 +236,10 @@ def deploy(logs, components=()):
     """Deploy scripts and selected pinned source trees to an isolated directory on B."""
     archive = logs / 'deployment.tar.gz'
     with tarfile.open(archive, 'w:gz') as bundle:
-        for name in ('dut.py', 'hardware-test.sh'):
+        scripts = ['dut.py', 'hardware-test.sh']
+        if (HERE / 'dma-batch.json').exists():
+            scripts += ['dma-batch.py', 'dma-batch.json']
+        for name in scripts:
             bundle.add(HERE / name, arcname='ci/' + name)
         for component in components:
             source = HERE.parent / component

@@ -44,7 +44,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test bitstream cache rules
-        run: python3 -m unittest discover -s ci -p test_bitstream_cache.py
+        run: |
+          python3 -m unittest discover -s ci -p test_bitstream_cache.py
+          python3 -m unittest discover -s ci -p test_testbench_deploy.py
       - name: Restore fixed bitstream from local runner store
         id: restore-local
         continue-on-error: true
