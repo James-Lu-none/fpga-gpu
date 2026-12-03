@@ -382,24 +382,16 @@ def hardware_test_main():
         # Preserve remote logs even when a test or module load fails.
         with (logs / 'dut-results.tar.gz').open('wb') as output:
             result = subprocess.run(ssh + [f'sudo -n tar -czf - -C {shlex.quote(remote)} results'],
-                                    stdout=output, timeout=120)
+                                    stdout=output, timeout=600)
         if result.returncode:
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
-    # Extract only named reports; the raw archive also preserves partial failures.
-    names = ['dma-benchmark-environment.json', 'dma-final-summary.csv',
-             'dma-final-runs.csv', 'dma-final-paired.csv', 'dma-final-summary.md']
-    matrix_names = ['summary.md', 'metadata.json', 'results.jsonl', 'tradeoffs.md']
-    matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks',
-                     'kernel-stages', 'hardware', 'channels', 'memory', 'tradeoffs')]
-    for rnd in range(1, 7):
-        for variant in ('v0', 'v1', 'v2', 'v3d8', 'v3d64'):
-            prefix = f'dma-final-r{rnd}-{variant}'
-            names.append(prefix + '-topology.json')
-            for scope in ('h2c', 'validation'):
-                for size in (256, 4096, 1048576):
-                    names += [f'{prefix}-{scope}-{size}/' + name for name in matrix_names]
+    # Raw traces and loss counters stay in the archive; expose compact reports separately.
+    names = ['dma-benchmark-environment.json']
+    names += ['dma-cpu-attribution/' + name for name in
+              ('metadata.json', 'results.jsonl', 'dma-cpu-runs.csv', 'dma-cpu-summary.csv',
+               'dma-cpu-paired-ratios.csv', 'dma-cpu-summary.md')]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
             with archive.extractfile('results/' + name) as source:
@@ -408,7 +400,7 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-final-summary.md').read_text())
+            stream.write((logs / 'dma-cpu-attribution/dma-cpu-summary.md').read_text())
 
 
 def main():

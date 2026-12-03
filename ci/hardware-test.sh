@@ -87,6 +87,7 @@ if (( ! legacy_dma )); then
 fi
 run topology-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_topology.py
 run matrix-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_matrix.py
+run sched-attribution-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_sched.py
 run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
 run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
@@ -145,7 +146,7 @@ environment = {
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
     'warmup_per_worker': 16,
-    'benchmark_modes': ['v0', 'v1', 'v2', 'v3d8', 'v3d64'],
+    'benchmark_modes': ['v2', 'v3d8', 'v3d64'],
     'latency_scope': {'sync': 'complete ioctl', 'async': 'submit start through WAIT result'},
 }
 Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
@@ -160,82 +161,17 @@ run test_dma_channels 120 python3 ./test_dma_channels.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_channels > "$logs/dma-channels-smoke.log"
 run test_dma_profile 240 python3 ./test_dma_profile.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
-# Six matched bare rounds. Rounds 1 and 4 additionally run diagnostics.
-# First five rounds use cyclic Latin rotation; the sixth reverses round one.
-# Each arm uses the same workload order and seed within its round.
-for round in 1 2 3 4 5 6; do
-    case "$round" in
-        1) variants=(v0 v1 v2 v3d8 v3d64) ;;
-        2) variants=(v1 v2 v3d8 v3d64 v0) ;;
-        3) variants=(v2 v3d8 v3d64 v0 v1) ;;
-        4) variants=(v3d8 v3d64 v0 v1 v2) ;;
-        5) variants=(v3d64 v0 v1 v2 v3d8) ;;
-        6) variants=(v3d64 v3d8 v2 v1 v0) ;;
-    esac
-    diagnostics=(--bare-only)
-    if [[ $round == 1 || $round == 4 ]]; then
-        diagnostics=(--profile-modes all --diagnostic-series)
-    fi
-    for variant in "${variants[@]}"; do
-        coarse=0
-        polling=0
-        interface=(--sync-only)
-        case "$variant" in
-            v0) coarse=1; polling=1 ;;
-            v1) coarse=1 ;;
-            v2) ;;
-            v3d8) interface=(--async-only --depths 8) ;;
-            v3d64) interface=(--async-only --depths 64) ;;
-        esac
-        label="dma-final-r${round}-${variant}"
-        run "$label-unload" 30 rmmod fpgagpu_driver
-        loaded=0
-        run "$label-load" 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-            queue_mode=0 dma_channel_limit=2 dma_coarse_locking="$coarse" dma_polling="$polling"
-        loaded=1
-        for ((attempt=0; attempt<50; attempt++)); do
-            [[ -e /dev/fpgagpu0 ]] && break
-            sleep 0.2
-        done
-        [[ -e /dev/fpgagpu0 && -e ${resource%/resource0}/driver ]]
-        python3 - "$resource" "$coarse" "$polling" "$logs/$label-topology.json" <<'PY'
-import json
+# All three APIs share the exact reduced-locking IRQ KMD.
+python3 - "$resource" <<'PY'
 from pathlib import Path
 import sys
 pci = Path(sys.argv[1]).parent
-params = Path('/sys/module/fpgagpu_driver/parameters')
 topology = dict(field.split('=', 1) for field in
     Path('/sys/class/fpgagpu_class/fpgagpu0/dma_channels').read_text().splitlines()[0].split())
-width = (pci / 'current_link_width').read_text().strip()
-speed = (pci / 'current_link_speed').read_text().strip()
-coarse = (params / 'dma_coarse_locking').read_text().strip()
-polling = (params / 'dma_polling').read_text().strip()
-assert width == '2' and speed.startswith('5.0 GT/s'), (width, speed)
+assert (pci / 'current_link_width').read_text().strip() == '2'
+assert (pci / 'current_link_speed').read_text().strip().startswith('5.0 GT/s')
 assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
-assert coarse == ('Y' if sys.argv[2] == '1' else 'N'), coarse
-assert polling == ('Y' if sys.argv[3] == '1' else 'N'), polling
-Path(sys.argv[4]).write_text(json.dumps(dict(width=width, speed=speed,
-    coarse=coarse, polling=polling, topology=topology), indent=2) + '\n')
 PY
-        run "$label-smoke" 120 ./test_dma
-        # Full H2C scaling first; C2H/duplex consistency checks at N=16.
-        for scope in h2c validation; do
-            counts=1,4,16
-            modes=(h2c)
-            if [[ $scope == validation ]]; then counts=16; modes=(c2h duplex); fi
-            for size in 256 4096 1048576; do
-                case "$size" in
-                    256) total=134217728 ;;
-                    4096) total=1073741824 ;;
-                    1048576) total=4294967296 ;;
-                esac
-                run_stream "$label-$scope-$size" 600 python3 -u ./run_dma_matrix.py \
-                    "${interface[@]}" "${diagnostics[@]}" --processes "$counts" \
-                    --sizes "$size" --modes "${modes[@]}" --total-bytes "$total" \
-                    --warmup 16 --repeats 1 --seed "$round" --output "$logs/$label-$scope-$size"
-            done
-        done
-    done
-done
-run dma-final-report 120 python3 "$root/ci/dma-final-report.py" "$logs"
+# Scheduler tracing is a separate diagnostic, not mixed with KMD stage profiling.
+run_stream dma-cpu-attribution 7200 python3 -u ./run_dma_sched.py --output "$logs/dma-cpu-attribution"
