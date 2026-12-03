@@ -91,7 +91,11 @@ run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p tes
 run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
 run firmware-load 90 ./load_fw "$resource"
-run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" queue_mode=0 dma_channel_limit="${FPGAGPU_DMA_CHANNEL_LIMIT:-2}"
+module_options=(queue_mode=0)
+if (( ! legacy_dma )); then
+    module_options+=(dma_channel_limit="${FPGAGPU_DMA_CHANNEL_LIMIT:-2}")
+fi
+run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" "${module_options[@]}"
 loaded=1
 for ((attempt=0; attempt<50; attempt++)); do
     [[ -e /dev/fpgagpu0 ]] && break
@@ -127,7 +131,7 @@ def read(path):
         return None
 
 topology_text = read(Path('/sys/class/fpgagpu_class/fpgagpu0/dma_channels'))
-topology = dict(field.split('=', 1) for field in topology_text.splitlines()[0].split())
+topology = dict(field.split('=', 1) for field in topology_text.splitlines()[0].split()) if topology_text else None
 environment = {
     'kernel': platform.release(),
     'architecture': platform.machine(),
@@ -136,7 +140,7 @@ environment = {
     'pci_device': pci.name,
     'pci_device_id': read(pci / 'device'),
     'dma_channels': {key: int(topology[key]) for key in
-        ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')},
+        ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')} if topology else None,
     'dma_channel_limit': read(Path('/sys/module/fpgagpu_driver/parameters/dma_channel_limit')),
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
