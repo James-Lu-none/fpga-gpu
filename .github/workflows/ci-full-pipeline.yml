@@ -20,9 +20,10 @@ on:
 permissions:
   contents: read
 
-# Hold the DUT reservation across power-on, loading and power-off jobs.
+# Builds without DUT access do not reserve the physical testbench.
+# Hardware runs still hold the reservation across power-on through power-off.
 concurrency:
-  group: fpga-testbench
+  group: ${{ inputs.build_only && format('fpga-build-{0}', github.ref) || 'fpga-testbench' }}
   cancel-in-progress: false
 
 jobs:
