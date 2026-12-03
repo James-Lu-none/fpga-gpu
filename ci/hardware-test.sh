@@ -85,12 +85,13 @@ run driver-build 300 make -C "$driver" -j"$jobs" KDIR="$kdir"
 if (( ! legacy_dma )); then
     run benchmark-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_compare_dma_benchmark.py
 fi
+run topology-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_topology.py
 run matrix-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_matrix.py
 run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
 run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
 run firmware-load 90 ./load_fw "$resource"
-run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" queue_mode=0
+run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" queue_mode=0 dma_channel_limit="${FPGAGPU_DMA_CHANNEL_LIMIT:-2}"
 loaded=1
 for ((attempt=0; attempt<50; attempt++)); do
     [[ -e /dev/fpgagpu0 ]] && break
@@ -131,6 +132,9 @@ environment = {
     'logical_cpus': os.cpu_count(),
     'cpu0_governor': read(Path('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor')),
     'pci_device': pci.name,
+    'pci_device_id': read(pci / 'device'),
+    'dma_channels': read(Path('/sys/class/fpgagpu_class/fpgagpu0/dma_channels')),
+    'dma_channel_limit': read(Path('/sys/module/fpgagpu_driver/parameters/dma_channel_limit')),
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
     'iterations_per_worker': 32,
@@ -144,6 +148,8 @@ if [[ -f "$root/ci/dma-batch.json" ]]; then
     run_stream dma-batch 1800 python3 -u "$root/ci/dma-batch.py" "$driver" "$logs" "$root/ci/dma-batch.json"
     exit 0
 fi
+run test_dma_channels 120 python3 ./test_dma_channels.py
+cat /sys/class/fpgagpu_class/fpgagpu0/dma_channels > "$logs/dma-channels-smoke.log"
 run test_dma_profile 240 python3 ./test_dma_profile.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
 for variant in sync async-depth1 async-depth4; do

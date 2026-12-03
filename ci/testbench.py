@@ -370,7 +370,11 @@ def hardware_test_main():
     remote = deploy(logs, components)
     try:
         with capture_uart(remote, logs):
-            command = shlex.join(['sudo', '-n', 'bash', f'{remote}/ci/hardware-test.sh'])
+            limit = os.environ.get('FPGAGPU_DMA_CHANNEL_LIMIT', '2')
+            if limit not in ('1', '2'):
+                raise ValueError('DMA channel limit must be 1 or 2')
+            command = shlex.join(['sudo', '-n', 'env', f'FPGAGPU_DMA_CHANNEL_LIMIT={limit}',
+                                  'bash', f'{remote}/ci/hardware-test.sh'])
             run_logged(ssh + [command], 2400)
     finally:
         # Preserve remote logs even when a test or module load fails.
@@ -394,7 +398,7 @@ def hardware_test_main():
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         # Older historical harnesses do not produce the optional memory reports.
         for prefix in ('dma-matrix', 'dma-feature-matrix'):
-            for name in (*matrix_names, 'memory.csv', 'tradeoffs.csv', 'tradeoffs.md'):
+            for name in (*matrix_names, 'channels.csv', 'memory.csv', 'tradeoffs.csv', 'tradeoffs.md'):
                 report_name = prefix + '/' + name
                 if report_name not in names and 'results/' + report_name in archive.getnames():
                     names.append(report_name)
