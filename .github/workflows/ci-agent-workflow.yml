@@ -47,6 +47,8 @@ jobs:
             --env HOME=/tmp --env CTEST_OUTPUT_ON_FAILURE=1 \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
             --workdir /workspace fpgagpu-ci:local bash ci/software.sh
+      - name: Check GPC clock domains with vendor IP
+        run: bash ci/gpc-clock.sh
       - name: Upload software test failure reports
         uses: actions/upload-artifact@v4
         if: failure()
