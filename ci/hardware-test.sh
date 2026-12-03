@@ -114,6 +114,9 @@ for test in "${tests[@]}"; do
     cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/$test-dma-stats.log"
 done
 echo "PASS: ${#tests[@]} hardware tests completed"
+if [[ -f ./test_gpc_frequency.py ]]; then
+    run test_gpc_frequency 240 python3 ./test_gpc_frequency.py --output "$logs/gpc-frequency"
+fi
 
 # Preserve the environment alongside metrics; PCIe link differences affect bandwidth.
 python3 - "$resource" "$logs/dma-benchmark-environment.json" <<'PY'
@@ -144,6 +147,7 @@ environment = {
     'dma_channel_limit': read(Path('/sys/module/fpgagpu_driver/parameters/dma_channel_limit')),
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
+    'gpc_frequency_hz': read(Path('/sys/class/fpgagpu_class/fpgagpu0/gpc_frequency_hz')),
     'iterations_per_worker': 32,
     'warmup_per_worker': 4,
     'benchmark_modes': ['sync', 'async-depth1', 'async-depth4'],
