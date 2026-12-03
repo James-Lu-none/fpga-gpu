@@ -63,3 +63,21 @@ make clean
 make
 sudo ./load_fw
 ```
+
+### 5. Manual GPC Frequency Control
+
+With the frequency-scaling image and C KMD, select 62.5 or 125 MHz on the host
+connected to the board. PCIe/DMA and DDR clocks remain fixed. A write waits for
+the matching interrupt completion, including hardware drain and rate verification.
+
+```bash
+cat /sys/class/fpgagpu_class/fpgagpu0/gpc_frequency_hz
+echo 62500000 | sudo tee /sys/class/fpgagpu_class/fpgagpu0/gpc_frequency_hz
+echo 125000000 | sudo tee /sys/class/fpgagpu_class/fpgagpu0/gpc_frequency_hz
+cat /sys/class/fpgagpu_class/fpgagpu0/gpc_frequency_status
+```
+
+See [the frequency-control guide](fpga-gpu-hardware/scripts/FREQUENCY.md) for
+the clock architecture, status units, failure handling, register ABI and tests.
+This is fixed-voltage manual scaling; workload/energy comparison and an
+automatic governor are separate follow-up work.
