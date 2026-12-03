@@ -146,7 +146,7 @@ environment = {
     'pci_link_width': read(pci / 'current_link_width'),
     'iterations_per_worker': 32,
     'warmup_per_worker': 4,
-    'benchmark_modes': ['sync', 'async-depth1', 'async-depth4'],
+    'benchmark_modes': ['sync-polling-coarse', 'sync-irq-coarse'],
     'latency_scope': {'sync': 'complete ioctl', 'async': 'submit start through WAIT result'},
 }
 Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
@@ -155,35 +155,35 @@ if [[ -f "$root/ci/dma-batch.json" ]]; then
     run_stream dma-batch 1800 python3 -u "$root/ci/dma-batch.py" "$driver" "$logs" "$root/ci/dma-batch.json"
     exit 0
 fi
-# Dedicated locking ablation on this test branch; no FPGA reconfiguration.
+# Dedicated completion-mode ablation; no FPGA reconfiguration.
 # Keep normal regression tests above. Verify the exact topology for every arm.
 run test_dma_channels 120 python3 ./test_dma_channels.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_channels > "$logs/dma-channels-smoke.log"
 run test_dma_profile 240 python3 ./test_dma_profile.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
 # Four matched rounds, AB/BA/BA/AB to balance module-load order.
-# Both modes use private requests, IRQ completion and the same four engines.
+# Both modes use private requests, coarse per-engine locking and the same four engines.
 for round in 1 2 3 4; do
     if [[ $round == 1 || $round == 4 ]]; then
-        variants=(coarse reduced)
+        variants=(polling irq)
     else
-        variants=(reduced coarse)
+        variants=(irq polling)
     fi
     for variant in "${variants[@]}"; do
-        coarse=0
-        if [[ $variant == coarse ]]; then coarse=1; fi
-        label="dma-lock-scope-r${round}-${variant}"
+        polling=0
+        if [[ $variant == polling ]]; then polling=1; fi
+        label="dma-completion-r${round}-${variant}"
         run "$label-unload" 30 rmmod fpgagpu_driver
         loaded=0
         run "$label-load" 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-            queue_mode=0 dma_channel_limit=2 dma_coarse_locking="$coarse"
+            queue_mode=0 dma_channel_limit=2 dma_coarse_locking=1 dma_polling="$polling"
         loaded=1
         for ((attempt=0; attempt<50; attempt++)); do
             [[ -e /dev/fpgagpu0 ]] && break
             sleep 0.2
         done
         [[ -e /dev/fpgagpu0 && -e ${resource%/resource0}/driver ]]
-        python3 - "$resource" "$coarse" "$logs/$label-topology.json" <<'PY'
+        python3 - "$resource" "$polling" "$logs/$label-topology.json" <<'PY'
 import json
 from pathlib import Path
 import sys
@@ -197,19 +197,27 @@ coarse = (params / 'dma_coarse_locking').read_text().strip()
 assert width == '2' and speed.startswith('5.0 GT/s'), (width, speed)
 assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
-assert coarse == ('Y' if sys.argv[2] == '1' else 'N'), coarse
+polling = (params / 'dma_polling').read_text().strip()
+assert coarse == 'Y', coarse
+assert polling == ('Y' if sys.argv[2] == '1' else 'N'), polling
 Path(sys.argv[3]).write_text(json.dumps(dict(width=width, speed=speed,
-    coarse=coarse, topology=topology), indent=2) + '\n')
+    coarse=coarse, polling=polling, topology=topology), indent=2) + '\n')
 PY
         run "$label-smoke" 120 ./test_dma
-        run_stream "$label" 240 python3 -u ./run_dma_matrix.py \
-            --sync-only --processes 1,4,16 --sizes 256,4096,1048576 \
+        # Longer large-transfer cells improve coarse system CPU tick accounting.
+        run_stream "$label-small" 240 python3 -u ./run_dma_matrix.py \
+            --sync-only --processes 1,4,16 --sizes 256,4096 \
             --modes h2c c2h duplex --total-bytes 33554432 --profile-modes all \
-            --repeats 1 --seed "$round" --output "$logs/$label"
+            --repeats 1 --seed "$round" --output "$logs/$label-small"
+        run_stream "$label-large" 240 python3 -u ./run_dma_matrix.py \
+            --sync-only --processes 1,4,16 --sizes 1048576 \
+            --modes h2c c2h duplex --total-bytes 268435456 --profile-modes all \
+            --repeats 1 --seed "$round" --output "$logs/$label-large"
     done
 done
 python3 - "$logs" <<'PY'
 import csv
+import json
 from pathlib import Path
 import statistics
 import sys
@@ -217,39 +225,67 @@ import sys
 root = Path(sys.argv[1])
 samples = {}
 for rnd in range(1, 5):
-    for variant in ('coarse', 'reduced'):
-        path = root / f'dma-lock-scope-r{rnd}-{variant}' / 'matrix.csv'
-        with path.open() as stream:
-            for row in csv.DictReader(stream):
-                if row['profile_mode'] != 'bare':
+    for variant in ('polling', 'irq'):
+        for size_group in ('small', 'large'):
+            directory = root / f'dma-completion-r{rnd}-{variant}-{size_group}'
+            metadata = json.loads((directory / 'metadata.json').read_text())
+            assert metadata['dma_polling'] == ('Y' if variant == 'polling' else 'N')
+            assert metadata['dma_coarse_locking'] == 'Y'
+            hz = metadata['clock_ticks_per_second']
+            for line in (directory / 'results.jsonl').read_text().splitlines():
+                row = json.loads(line)
+                c = row['config']
+                if c['profiled']:
                     continue
-                key = (int(row['processes']), int(row['bytes']), row['mode'])
+                assert c['polling'] == (variant == 'polling')
+                key = (c['processes'], c['bytes'], c['mode'])
                 values = samples.setdefault(key, {}).setdefault(variant, {})
                 assert rnd not in values
-                operations = int(row['total_bytes']) // key[1]
-                values[rnd] = (float(row['mib_s']), float(row['p95_ns']) / 1000,
-                    (float(row['user_us']) + float(row['system_us'])) / operations,
-                    float(row['mib_s']) * 1048576 / key[1])
+                operations = c['total_bytes'] // c['bytes']
+                cpu = row['cpu']['cpus']['cpu']
+                # Absolute aggregate non-idle execution core-time, not utilization %.
+                # Excludes idle, iowait and steal; not driver-attributed CPU time.
+                active_us = None
+                if cpu['ticks'] and not cpu['decreased_fields']:
+                    active_us = cpu['ticks'] / hz * 1e6 * sum(
+                        cpu['percent'][k] for k in ('user','nice','system','hardirq','softirq')) / 100
+                values[rnd] = dict(mib_s=row['aggregate_mib_s'],
+                    p95_us=row['latency_p95_ns'] / 1000,
+                    caller_cpu_us_per_op=(row['user_us'] + row['system_us']) / operations,
+                    system_active_us_per_op=active_us / operations if active_us is not None else None,
+                    wall_ms=row['wall_ns'] / 1e6,
+                    voluntary_per_op=row['voluntary'] / operations,
+                    involuntary_per_op=row['involuntary'] / operations)
 assert len(samples) == 27
-fields = ['processes', 'bytes', 'direction', 'coarse_mib_s', 'reduced_mib_s',
-          'throughput_speedup', 'coarse_iops', 'reduced_iops',
-          'coarse_p95_us', 'reduced_p95_us', 'coarse_caller_cpu_us_per_op',
-          'reduced_caller_cpu_us_per_op']
-lines = ['# Synchronous DMA locking-scope ablation', '',
-         'Same Gen2 x2 bitstream, two channels per direction, IRQ completion, private request allocation.',
-         'Four matched rounds; AB/BA/BA/AB order. Bare-run medians; speedup is ratio of medians.',
-         'Caller CPU time excludes unrelated tasks and is not energy. Profiled stage/memory/PMON data remain in per-round directories.',
-         '', '| N | Bytes | Mode | Coarse MiB/s | Reduced MiB/s | Speedup | Coarse p95 us | Reduced p95 us |',
+metrics = ['mib_s','p95_us','caller_cpu_us_per_op','system_active_us_per_op',
+           'wall_ms','voluntary_per_op','involuntary_per_op']
+fields = ['processes','bytes','direction','total_bytes'] + [
+    f'{v}_{m}' for v in ('polling','irq') for m in metrics] + [
+    'throughput_speedup_irq_over_polling','caller_cpu_reduction_pct']
+lines = ['# DMA polling versus IRQ completion', '',
+         'Same Gen2 x2 bitstream, two channels per direction, coarse per-engine lock and private request allocation.',
+         'Four matched rounds, AB/BA/BA/AB. Bare medians; 32 MiB for small requests and 256 MiB for 1 MiB requests.',
+         'Caller CPU time includes user and system rusage; whole-system active core-time includes unrelated activity and coarse IRQ tick accounting. Neither measures energy.',
+         '', '| N | Bytes | Mode | Poll MiB/s | IRQ MiB/s | Poll CPU us/op | IRQ CPU us/op | CPU reduction |',
          '|---:|---:|---|---:|---:|---:|---:|---:|']
-with (root / 'dma-lock-scope-comparison.csv').open('w') as stream:
+def median(rows, key):
+    values = [v[key] for v in rows.values()]
+    return statistics.median(values) if all(v is not None for v in values) else None
+with (root / 'dma-completion-comparison.csv').open('w') as stream:
     writer = csv.DictWriter(stream, fieldnames=fields)
     writer.writeheader()
     for (n, size, mode), variants in sorted(samples.items()):
-        assert all(set(variants[v]) == {1,2,3,4} for v in ('coarse','reduced'))
-        a, b = (tuple(statistics.median(x) for x in zip(*variants[v].values()))
-                for v in ('coarse','reduced'))
-        writer.writerow(dict(zip(fields, (n, size, mode, a[0], b[0], b[0]/a[0],
-            a[3], b[3], a[1], b[1], a[2], b[2]))))
-        lines.append(f'| {n} | {size} | {mode} | {a[0]:.2f} | {b[0]:.2f} | {b[0]/a[0]:.3f}x | {a[1]:.2f} | {b[1]:.2f} |')
-(root / 'dma-lock-scope-comparison.md').write_text('\n'.join(lines) + '\n')
+        assert all(set(variants[v]) == {1,2,3,4} for v in ('polling','irq'))
+        a,b = ({m:median(variants[v],m) for m in metrics} for v in ('polling','irq'))
+        reduction = (1-b['caller_cpu_us_per_op']/a['caller_cpu_us_per_op'])*100 if a['caller_cpu_us_per_op'] else None
+        row = dict(processes=n, bytes=size, direction=mode,
+                   total_bytes=268435456 if size == 1048576 else 33554432,
+                   throughput_speedup_irq_over_polling=b['mib_s']/a['mib_s'],
+                   caller_cpu_reduction_pct=reduction)
+        for v, values in (('polling',a),('irq',b)):
+            row.update({f'{v}_{m}': val for m,val in values.items()})
+        writer.writerow(row)
+        reduction_text = f'{reduction:.1f}%' if reduction is not None else 'N/A'
+        lines.append(f"| {n} | {size} | {mode} | {a['mib_s']:.2f} | {b['mib_s']:.2f} | {a['caller_cpu_us_per_op']:.2f} | {b['caller_cpu_us_per_op']:.2f} | {reduction_text} |")
+(root / 'dma-completion-comparison.md').write_text('\n'.join(lines) + '\n')
 PY

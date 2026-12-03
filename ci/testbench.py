@@ -385,16 +385,17 @@ def hardware_test_main():
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
-    # Extract only allowlisted locking-ablation reports, not arbitrary archive paths.
-    names = ['dma-benchmark-environment.json', 'dma-lock-scope-comparison.csv',
-             'dma-lock-scope-comparison.md']
+    # Extract only allowlisted completion-ablation reports, not arbitrary archive paths.
+    names = ['dma-benchmark-environment.json', 'dma-completion-comparison.csv',
+             'dma-completion-comparison.md']
     matrix_names = ['summary.md', 'metadata.json', 'results.jsonl', 'tradeoffs.md']
     matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks',
                      'kernel-stages', 'hardware', 'channels', 'memory', 'tradeoffs')]
     for rnd in range(1, 5):
-        for variant in ('coarse', 'reduced'):
-            prefix = f'dma-lock-scope-r{rnd}-{variant}'
-            names += [prefix + '/' + name for name in matrix_names]
+        for variant in ('polling', 'irq'):
+            prefix = f'dma-completion-r{rnd}-{variant}'
+            for size_group in ('small', 'large'):
+                names += [prefix + '-' + size_group + '/' + name for name in matrix_names]
             names.append(prefix + '-topology.json')
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
@@ -404,7 +405,7 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-lock-scope-comparison.md').read_text())
+            stream.write((logs / 'dma-completion-comparison.md').read_text())
 
 
 def main():
