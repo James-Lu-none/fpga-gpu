@@ -126,6 +126,8 @@ def read(path):
     except OSError:
         return None
 
+topology_text = read(Path('/sys/class/fpgagpu_class/fpgagpu0/dma_channels'))
+topology = dict(field.split('=', 1) for field in topology_text.splitlines()[0].split())
 environment = {
     'kernel': platform.release(),
     'architecture': platform.machine(),
@@ -133,7 +135,8 @@ environment = {
     'cpu0_governor': read(Path('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor')),
     'pci_device': pci.name,
     'pci_device_id': read(pci / 'device'),
-    'dma_channels': read(Path('/sys/class/fpgagpu_class/fpgagpu0/dma_channels')),
+    'dma_channels': {key: int(topology[key]) for key in
+        ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')},
     'dma_channel_limit': read(Path('/sys/module/fpgagpu_driver/parameters/dma_channel_limit')),
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
