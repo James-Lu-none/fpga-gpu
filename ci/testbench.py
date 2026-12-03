@@ -237,6 +237,8 @@ def deploy(logs, components=()):
     archive = logs / 'deployment.tar.gz'
     with tarfile.open(archive, 'w:gz') as bundle:
         scripts = ['dut.py', 'hardware-test.sh']
+        if (HERE / 'dma-final-report.py').exists():
+            scripts.append('dma-final-report.py')
         if (HERE / 'dma-batch.json').exists():
             scripts += ['dma-batch.py', 'dma-batch.json']
         for name in scripts:
@@ -375,28 +377,29 @@ def hardware_test_main():
                 raise ValueError('DMA channel limit must be 1 or 2')
             command = shlex.join(['sudo', '-n', 'env', f'FPGAGPU_DMA_CHANNEL_LIMIT={limit}',
                                   'bash', f'{remote}/ci/hardware-test.sh'])
-            run_logged(ssh + [command], 2400)
+            run_logged(ssh + [command], 13800)
     finally:
         # Preserve remote logs even when a test or module load fails.
         with (logs / 'dut-results.tar.gz').open('wb') as output:
             result = subprocess.run(ssh + [f'sudo -n tar -czf - -C {shlex.quote(remote)} results'],
-                                    stdout=output, timeout=30)
+                                    stdout=output, timeout=120)
         if result.returncode:
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
-    # Extract only allowlisted completion-ablation reports, not arbitrary archive paths.
-    names = ['dma-benchmark-environment.json', 'dma-completion-comparison.csv',
-             'dma-completion-comparison.md']
+    # Extract only named reports; the raw archive also preserves partial failures.
+    names = ['dma-benchmark-environment.json', 'dma-final-summary.csv',
+             'dma-final-runs.csv', 'dma-final-paired.csv', 'dma-final-summary.md']
     matrix_names = ['summary.md', 'metadata.json', 'results.jsonl', 'tradeoffs.md']
     matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks',
                      'kernel-stages', 'hardware', 'channels', 'memory', 'tradeoffs')]
-    for rnd in range(1, 5):
-        for variant in ('polling', 'irq'):
-            prefix = f'dma-completion-r{rnd}-{variant}'
-            for size_group in ('small', 'large'):
-                names += [prefix + '-' + size_group + '/' + name for name in matrix_names]
+    for rnd in range(1, 7):
+        for variant in ('v0', 'v1', 'v2', 'v3d8', 'v3d64'):
+            prefix = f'dma-final-r{rnd}-{variant}'
             names.append(prefix + '-topology.json')
+            for scope in ('h2c', 'validation'):
+                for size in (256, 4096, 1048576):
+                    names += [f'{prefix}-{scope}-{size}/' + name for name in matrix_names]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
             with archive.extractfile('results/' + name) as source:
@@ -405,7 +408,7 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-completion-comparison.md').read_text())
+            stream.write((logs / 'dma-final-summary.md').read_text())
 
 
 def main():
