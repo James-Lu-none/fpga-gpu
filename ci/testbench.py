@@ -385,23 +385,18 @@ def hardware_test_main():
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
-    # Copy only named report files; never extract arbitrary archive paths.
-    names = ['dma-benchmark-comparison.csv', 'dma-benchmark-comparison.md',
-             'dma-benchmark-environment.json']
-    names += [f'dma-benchmark-{mode}.csv' for mode in ('sync', 'async-depth1', 'async-depth4')]
-    batch_run = (HERE / 'dma-batch.json').exists()
-    if batch_run:
-        names = ['dma-benchmark-environment.json', 'dma-batch-provenance.json', 'dma-kernel-reference.json']
-    matrix_names = ['summary.md', 'metadata.json', 'results.jsonl']
-    matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks', 'kernel-stages', 'hardware')]
-    names += ['dma-matrix/' + name for name in matrix_names]
+    # Extract only allowlisted locking-ablation reports, not arbitrary archive paths.
+    names = ['dma-benchmark-environment.json', 'dma-lock-scope-comparison.csv',
+             'dma-lock-scope-comparison.md']
+    matrix_names = ['summary.md', 'metadata.json', 'results.jsonl', 'tradeoffs.md']
+    matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks',
+                     'kernel-stages', 'hardware', 'channels', 'memory', 'tradeoffs')]
+    for rnd in range(1, 5):
+        for variant in ('coarse', 'reduced'):
+            prefix = f'dma-lock-scope-r{rnd}-{variant}'
+            names += [prefix + '/' + name for name in matrix_names]
+            names.append(prefix + '-topology.json')
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
-        # Older historical harnesses do not produce the optional memory reports.
-        for prefix in ('dma-matrix', 'dma-feature-matrix'):
-            for name in (*matrix_names, 'channels.csv', 'memory.csv', 'tradeoffs.csv', 'tradeoffs.md'):
-                report_name = prefix + '/' + name
-                if report_name not in names and 'results/' + report_name in archive.getnames():
-                    names.append(report_name)
         for name in names:
             with archive.extractfile('results/' + name) as source:
                 (logs / name).parent.mkdir(parents=True, exist_ok=True)
@@ -409,12 +404,7 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            if not batch_run:
-                stream.write((logs / 'dma-benchmark-comparison.md').read_text())
-            stream.write('\n' + (logs / 'dma-matrix/summary.md').read_text())
-            feature_summary = logs / 'dma-feature-matrix/tradeoffs.md'
-            if feature_summary.exists():
-                stream.write('\n' + feature_summary.read_text())
+            stream.write((logs / 'dma-lock-scope-comparison.md').read_text())
 
 
 def main():

@@ -155,24 +155,101 @@ if [[ -f "$root/ci/dma-batch.json" ]]; then
     run_stream dma-batch 1800 python3 -u "$root/ci/dma-batch.py" "$driver" "$logs" "$root/ci/dma-batch.json"
     exit 0
 fi
+# Dedicated locking ablation on this test branch; no FPGA reconfiguration.
+# Keep normal regression tests above. Verify the exact topology for every arm.
 run test_dma_channels 120 python3 ./test_dma_channels.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_channels > "$logs/dma-channels-smoke.log"
 run test_dma_profile 240 python3 ./test_dma_profile.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
-for variant in sync async-depth1 async-depth4; do
-    options=()
-    if [[ $variant == async-depth1 ]]; then options=(--async --depth 1); fi
-    if [[ $variant == async-depth4 ]]; then options=(--async --depth 4); fi
-    run "benchmark_dma-$variant" 120 ./benchmark_dma "${options[@]}" \
-        --iterations 32 --warmup 4 --csv "$logs/dma-benchmark-$variant.csv"
-    cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/benchmark_dma-$variant-dma-stats.log"
+# Four matched rounds, AB/BA/BA/AB to balance module-load order.
+# Both modes use private requests, IRQ completion and the same four engines.
+for round in 1 2 3 4; do
+    if [[ $round == 1 || $round == 4 ]]; then
+        variants=(coarse reduced)
+    else
+        variants=(reduced coarse)
+    fi
+    for variant in "${variants[@]}"; do
+        coarse=0
+        if [[ $variant == coarse ]]; then coarse=1; fi
+        label="dma-lock-scope-r${round}-${variant}"
+        run "$label-unload" 30 rmmod fpgagpu_driver
+        loaded=0
+        run "$label-load" 30 insmod "$driver/driver/fpgagpu_driver.ko" \
+            queue_mode=0 dma_channel_limit=2 dma_coarse_locking="$coarse"
+        loaded=1
+        for ((attempt=0; attempt<50; attempt++)); do
+            [[ -e /dev/fpgagpu0 ]] && break
+            sleep 0.2
+        done
+        [[ -e /dev/fpgagpu0 && -e ${resource%/resource0}/driver ]]
+        python3 - "$resource" "$coarse" "$logs/$label-topology.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+pci = Path(sys.argv[1]).parent
+params = Path('/sys/module/fpgagpu_driver/parameters')
+topology = dict(field.split('=', 1) for field in
+    Path('/sys/class/fpgagpu_class/fpgagpu0/dma_channels').read_text().splitlines()[0].split())
+width = (pci / 'current_link_width').read_text().strip()
+speed = (pci / 'current_link_speed').read_text().strip()
+coarse = (params / 'dma_coarse_locking').read_text().strip()
+assert width == '2' and speed.startswith('5.0 GT/s'), (width, speed)
+assert all(int(topology[k]) == 2 for k in
+    ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
+assert coarse == ('Y' if sys.argv[2] == '1' else 'N'), coarse
+Path(sys.argv[3]).write_text(json.dumps(dict(width=width, speed=speed,
+    coarse=coarse, topology=topology), indent=2) + '\n')
+PY
+        run "$label-smoke" 120 ./test_dma
+        run_stream "$label" 240 python3 -u ./run_dma_matrix.py \
+            --sync-only --processes 1,4,16 --sizes 256,4096,1048576 \
+            --modes h2c c2h duplex --total-bytes 33554432 --profile-modes all \
+            --repeats 1 --seed "$round" --output "$logs/$label"
+    done
 done
-run benchmark-comparison 30 python3 ./compare_dma_benchmark.py "$logs"
-echo 'PASS: 60 DMA benchmark cases compared (performance recorded; correctness enforced)'
-run_stream dma-matrix 1800 python3 -u ./run_dma_matrix.py --extra-processes 32,64 \
-    --output "$logs/dma-matrix"
+python3 - "$logs" <<'PY'
+import csv
+from pathlib import Path
+import statistics
+import sys
 
-# Diagnose observer cost separately from the full all-features scaling matrix.
-run_stream dma-feature-matrix 900 python3 -u ./run_dma_matrix.py \
-    --processes 1,16 --sizes 4096,1048576 --depths 64 --modes h2c c2h duplex \
-    --profile-modes stages locks pmon memory all --output "$logs/dma-feature-matrix"
+root = Path(sys.argv[1])
+samples = {}
+for rnd in range(1, 5):
+    for variant in ('coarse', 'reduced'):
+        path = root / f'dma-lock-scope-r{rnd}-{variant}' / 'matrix.csv'
+        with path.open() as stream:
+            for row in csv.DictReader(stream):
+                if row['profile_mode'] != 'bare':
+                    continue
+                key = (int(row['processes']), int(row['bytes']), row['mode'])
+                values = samples.setdefault(key, {}).setdefault(variant, {})
+                assert rnd not in values
+                operations = int(row['total_bytes']) // key[1]
+                values[rnd] = (float(row['mib_s']), float(row['p95_ns']) / 1000,
+                    (float(row['user_us']) + float(row['system_us'])) / operations,
+                    float(row['mib_s']) * 1048576 / key[1])
+assert len(samples) == 27
+fields = ['processes', 'bytes', 'direction', 'coarse_mib_s', 'reduced_mib_s',
+          'throughput_speedup', 'coarse_iops', 'reduced_iops',
+          'coarse_p95_us', 'reduced_p95_us', 'coarse_caller_cpu_us_per_op',
+          'reduced_caller_cpu_us_per_op']
+lines = ['# Synchronous DMA locking-scope ablation', '',
+         'Same Gen2 x2 bitstream, two channels per direction, IRQ completion, private request allocation.',
+         'Four matched rounds; AB/BA/BA/AB order. Bare-run medians; speedup is ratio of medians.',
+         'Caller CPU time excludes unrelated tasks and is not energy. Profiled stage/memory/PMON data remain in per-round directories.',
+         '', '| N | Bytes | Mode | Coarse MiB/s | Reduced MiB/s | Speedup | Coarse p95 us | Reduced p95 us |',
+         '|---:|---:|---|---:|---:|---:|---:|---:|']
+with (root / 'dma-lock-scope-comparison.csv').open('w') as stream:
+    writer = csv.DictWriter(stream, fieldnames=fields)
+    writer.writeheader()
+    for (n, size, mode), variants in sorted(samples.items()):
+        assert all(set(variants[v]) == {1,2,3,4} for v in ('coarse','reduced'))
+        a, b = (tuple(statistics.median(x) for x in zip(*variants[v].values()))
+                for v in ('coarse','reduced'))
+        writer.writerow(dict(zip(fields, (n, size, mode, a[0], b[0], b[0]/a[0],
+            a[3], b[3], a[1], b[1], a[2], b[2]))))
+        lines.append(f'| {n} | {size} | {mode} | {a[0]:.2f} | {b[0]:.2f} | {b[0]/a[0]:.3f}x | {a[1]:.2f} | {b[1]:.2f} |')
+(root / 'dma-lock-scope-comparison.md').write_text('\n'.join(lines) + '\n')
+PY
