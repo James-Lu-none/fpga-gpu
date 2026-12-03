@@ -396,8 +396,10 @@ def hardware_test_main():
     matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks', 'kernel-stages', 'hardware')]
     names += ['dma-matrix/' + name for name in matrix_names]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
-        if 'results/gpc-frequency/transitions.json' in archive.getnames():
-            names.append('gpc-frequency/transitions.json')
+        for report in ('transitions.json', 'concurrent-dma.json'):
+            name = 'gpc-frequency/' + report
+            if 'results/' + name in archive.getnames():
+                names.append(name)
         # Older historical harnesses do not produce the optional memory reports.
         for prefix in ('dma-matrix', 'dma-feature-matrix'):
             for name in (*matrix_names, 'channels.csv', 'memory.csv', 'tradeoffs.csv', 'tradeoffs.md'):
