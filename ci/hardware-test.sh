@@ -88,6 +88,7 @@ fi
 run topology-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_topology.py
 run matrix-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_matrix.py
 run sched-attribution-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_sched.py
+run native-profile-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_native.py
 run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
 run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
@@ -146,7 +147,7 @@ environment = {
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
     'warmup_per_worker': 16,
-    'benchmark_modes': ['v2', 'v3d8', 'v3d64'],
+    'benchmark_modes': ['v0', 'v1', 'v2', 'v3d8', 'v3d64'],
     'latency_scope': {'sync': 'complete ioctl', 'async': 'submit start through WAIT result'},
 }
 Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
@@ -161,7 +162,7 @@ run test_dma_channels 120 python3 ./test_dma_channels.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_channels > "$logs/dma-channels-smoke.log"
 run test_dma_profile 240 python3 ./test_dma_profile.py
 cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
-# All three APIs share the exact reduced-locking IRQ KMD.
+# Fix the hardware topology across all profiler smoke tests.
 python3 - "$resource" <<'PY'
 from pathlib import Path
 import sys
@@ -173,5 +174,48 @@ assert (pci / 'current_link_speed').read_text().strip().startswith('5.0 GT/s')
 assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
 PY
-# Scheduler tracing is a separate diagnostic, not mixed with KMD stage profiling.
-run_stream dma-cpu-attribution 7200 python3 -u ./run_dma_sched.py --output "$logs/dma-cpu-attribution"
+# Each variant gets independent controlled bare/hardware runs and native tool
+# diagnostics. This is a profiler smoke suite, not the six-round evaluation.
+for variant in v0 v1 v2 v3d8 v3d64; do
+    coarse=0
+    polling=0
+    case "$variant" in
+        v0) coarse=1; polling=1 ;;
+        v1) coarse=1 ;;
+    esac
+    run "native-$variant-unload" 30 rmmod fpgagpu_driver
+    loaded=0
+    run "native-$variant-load" 30 insmod "$driver/driver/fpgagpu_driver.ko" \
+        queue_mode=0 dma_channel_limit=2 dma_coarse_locking="$coarse" dma_polling="$polling"
+    loaded=1
+    for ((attempt=0; attempt<50; attempt++)); do
+        [[ -e /dev/fpgagpu0 ]] && break
+        sleep 0.2
+    done
+    [[ -e /dev/fpgagpu0 && -e ${resource%/resource0}/driver ]]
+    run "native-$variant-smoke" 120 ./test_dma
+    run_stream "native-$variant" 1800 python3 -u ./run_dma_native.py \
+        --variant "$variant" --output "$logs/native-$variant"
+done
+python3 - "$logs" <<'PY'
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+variants = ('v0','v1','v2','v3d8','v3d64')
+records = [json.loads((root / f'native-{v}' / 'native-profile-summary.json').read_text())
+           for v in variants]
+assert all(r['variant'] == v and len(r['controlled']) == 4 for r,v in zip(records,variants))
+(root / 'dma-native-summary.json').write_text(json.dumps(records,indent=2)+'\n')
+lines = ['# Native Linux profiler validation', '',
+         'Fixed Gen2 x2 link, two channels per direction. Hardware-only KMD counters; one smoke repetition.',
+         'Perf/bpftrace/turbostat command windows include setup/warmup/validation. Trace attribution uses controlled gate.',
+         'Native-tool failures or unavailable features are reported, not treated as measured data.',
+         '', '| Variant | Perf caller | Perf system | Perf lock | bpftrace | turbostat | trace-cmd |',
+         '|---|---|---|---|---|---|---|']
+for row in records:
+    d=row['diagnostics']
+    keys=('perf-caller','perf-system','perf-lock','bpftrace-functions','turbostat','trace-cmd')
+    lines.append('| '+' | '.join([row['variant'],*[d[k]['status'] for k in keys]])+' |')
+(root / 'dma-native-summary.md').write_text('\n'.join(lines)+'\n')
+PY

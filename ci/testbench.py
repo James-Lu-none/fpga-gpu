@@ -387,11 +387,11 @@ def hardware_test_main():
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
-    # Raw traces and loss counters stay in the archive; expose compact reports separately.
-    names = ['dma-benchmark-environment.json']
-    names += ['dma-cpu-attribution/' + name for name in
-              ('metadata.json', 'results.jsonl', 'dma-cpu-runs.csv', 'dma-cpu-summary.csv',
-               'dma-cpu-paired-ratios.csv', 'dma-cpu-summary.md')]
+    # All native outputs stay in the raw archive; extract compact summaries.
+    names = ['dma-benchmark-environment.json', 'dma-native-summary.json', 'dma-native-summary.md']
+    for variant in ('v0','v1','v2','v3d8','v3d64'):
+        names += [f'native-{variant}/' + name for name in
+                  ('tool-versions.json','cpu-policies.json','native-profile-summary.json')]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
             with archive.extractfile('results/' + name) as source:
@@ -400,7 +400,7 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-cpu-attribution/dma-cpu-summary.md').read_text())
+            stream.write((logs / 'dma-native-summary.md').read_text())
 
 
 def main():
