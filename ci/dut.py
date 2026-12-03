@@ -13,7 +13,7 @@ import time
 
 def endpoints():
     return [p for p in Path('/sys/bus/pci/devices').iterdir() 
-        if (p / 'vendor').read_text().strip() == '0x10ee' and (p / 'device').read_text().strip() == '0x7021']
+        if (p / 'vendor').read_text().strip() == '0x10ee' and (p / 'device').read_text().strip() in ('0x7021', '0x7022')]
 
 
 def verify_endpoint(p):
@@ -25,7 +25,9 @@ def verify_endpoint(p):
     except OSError as exc:
         print(f'PCIe config-space read failed: {exc}', flush=True)
         return False
-    if identity != bytes.fromhex('ee102170'):
+    device_id = int((p / 'device').read_text().strip(), 16)
+    expected = (0x10ee).to_bytes(2, 'little') + device_id.to_bytes(2, 'little')
+    if device_id not in (0x7021, 0x7022) or identity != expected:
         print(f'PCIe config-space identity unavailable: {identity.hex()}', flush=True)
         return False
     bars = (p / 'resource').read_text().splitlines()
@@ -35,7 +37,13 @@ def verify_endpoint(p):
             print(f'PCIe BAR{index} not assigned correctly: {bars[index]}', flush=True)
             return False
         print(f'BAR{index}: 0x{start:x}-0x{end:x}', flush=True)
-    print(f'PASS: FPGA PCIe endpoint {p.name}; config ID=10ee:7021, BAR0/BAR1 assigned, driver unbound', flush=True)
+    speed = (p / 'current_link_speed').read_text().strip()
+    width = int((p / 'current_link_width').read_text().strip())
+    print(f'PCIe negotiated link: {speed}, x{width}', flush=True)
+    if device_id == 0x7022 and (width != 2 or not speed.startswith('5.0 GT/s')):
+        print('FAIL: 7022 image requires a negotiated Gen2 x2 link', flush=True)
+        return False
+    print(f'PASS: FPGA PCIe endpoint {p.name}; config ID=10ee:{device_id:04x}, BAR0/BAR1 assigned, driver unbound', flush=True)
     return True
 
 

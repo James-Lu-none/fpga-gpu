@@ -12,6 +12,10 @@ jobs=$(nproc)
 kdir="/lib/modules/$(uname -r)/build"
 loaded=0
 resource=
+legacy_dma=0
+if [[ -f "$root/ci/dma-batch.json" ]]; then
+    legacy_dma=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1]))["legacy_sync"]))' "$root/ci/dma-batch.json")
+fi
 export FPGAGPU_COMPILER_DIR="$compiler" LD_LIBRARY_PATH="$driver/umd"
 
 run() {
@@ -78,11 +82,20 @@ run compiler-configure 300 cmake -S "$compiler" -B "$compiler/build" \
 run compiler-build 600 cmake --build "$compiler/build" --parallel "$jobs"
 run firmware-build 300 make -C "$firmware" -j"$jobs"
 run driver-build 300 make -C "$driver" -j"$jobs" KDIR="$kdir"
-run benchmark-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_compare_dma_benchmark.py
+if (( ! legacy_dma )); then
+    run benchmark-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_compare_dma_benchmark.py
+fi
+run topology-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_topology.py
 run matrix-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_matrix.py
+run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
+run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
 run firmware-load 90 ./load_fw "$resource"
-run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" queue_mode=0
+module_options=(queue_mode=0)
+if (( ! legacy_dma )); then
+    module_options+=(dma_channel_limit="${FPGAGPU_DMA_CHANNEL_LIMIT:-2}")
+fi
+run module-load 30 insmod "$driver/driver/fpgagpu_driver.ko" "${module_options[@]}"
 loaded=1
 for ((attempt=0; attempt<50; attempt++)); do
     [[ -e /dev/fpgagpu0 ]] && break
@@ -92,15 +105,15 @@ done
     echo 'ERROR: Driver did not bind/create /dev/fpgagpu0.'; exit 1;
 }
 cd "$driver/tests"
-tests=(test_dma_irq test_dma_async test_dma test_opencl_buffer_copy test_opencl_vector_add test_opencl_matmul \
-       test_opencl_matmul_occupancy test_opencl_branch_divergence test_dma_unbind)
+tests=(test_dma_irq)
+if (( ! legacy_dma )); then tests+=(test_dma_async); fi
+tests+=(test_dma test_opencl_buffer_copy test_opencl_vector_add test_opencl_matmul \
+        test_opencl_matmul_occupancy test_opencl_branch_divergence test_dma_unbind)
 for test in "${tests[@]}"; do
     run "$test" 120 "./$test"
     cat /sys/class/fpgagpu_class/fpgagpu0/dma_stats > "$logs/$test-dma-stats.log"
 done
 echo "PASS: ${#tests[@]} hardware tests completed"
-run test_dma_profile 120 python3 ./test_dma_profile.py
-cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
 
 # Preserve the environment alongside metrics; PCIe link differences affect bandwidth.
 python3 - "$resource" "$logs/dma-benchmark-environment.json" <<'PY'
@@ -117,12 +130,18 @@ def read(path):
     except OSError:
         return None
 
+topology_text = read(Path('/sys/class/fpgagpu_class/fpgagpu0/dma_channels'))
+topology = dict(field.split('=', 1) for field in topology_text.splitlines()[0].split()) if topology_text else None
 environment = {
     'kernel': platform.release(),
     'architecture': platform.machine(),
     'logical_cpus': os.cpu_count(),
     'cpu0_governor': read(Path('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor')),
     'pci_device': pci.name,
+    'pci_device_id': read(pci / 'device'),
+    'dma_channels': {key: int(topology[key]) for key in
+        ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')} if topology else None,
+    'dma_channel_limit': read(Path('/sys/module/fpgagpu_driver/parameters/dma_channel_limit')),
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
     'iterations_per_worker': 32,
@@ -132,6 +151,14 @@ environment = {
 }
 Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
 PY
+if [[ -f "$root/ci/dma-batch.json" ]]; then
+    run_stream dma-batch 1800 python3 -u "$root/ci/dma-batch.py" "$driver" "$logs" "$root/ci/dma-batch.json"
+    exit 0
+fi
+run test_dma_channels 120 python3 ./test_dma_channels.py
+cat /sys/class/fpgagpu_class/fpgagpu0/dma_channels > "$logs/dma-channels-smoke.log"
+run test_dma_profile 240 python3 ./test_dma_profile.py
+cat /sys/class/fpgagpu_class/fpgagpu0/dma_profile > "$logs/kernel-profile-smoke.log"
 for variant in sync async-depth1 async-depth4; do
     options=()
     if [[ $variant == async-depth1 ]]; then options=(--async --depth 1); fi
@@ -144,3 +171,8 @@ run benchmark-comparison 30 python3 ./compare_dma_benchmark.py "$logs"
 echo 'PASS: 60 DMA benchmark cases compared (performance recorded; correctness enforced)'
 run_stream dma-matrix 1800 python3 -u ./run_dma_matrix.py --extra-processes 32,64 \
     --output "$logs/dma-matrix"
+
+# Diagnose observer cost separately from the full all-features scaling matrix.
+run_stream dma-feature-matrix 900 python3 -u ./run_dma_matrix.py \
+    --processes 1,16 --sizes 4096,1048576 --depths 64 --modes h2c c2h duplex \
+    --profile-modes stages locks pmon memory all --output "$logs/dma-feature-matrix"

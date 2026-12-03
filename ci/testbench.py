@@ -236,7 +236,10 @@ def deploy(logs, components=()):
     """Deploy scripts and selected pinned source trees to an isolated directory on B."""
     archive = logs / 'deployment.tar.gz'
     with tarfile.open(archive, 'w:gz') as bundle:
-        for name in ('dut.py', 'hardware-test.sh'):
+        scripts = ['dut.py', 'hardware-test.sh']
+        if (HERE / 'dma-batch.json').exists():
+            scripts += ['dma-batch.py', 'dma-batch.json']
+        for name in scripts:
             bundle.add(HERE / name, arcname='ci/' + name)
         for component in components:
             source = HERE.parent / component
@@ -367,7 +370,11 @@ def hardware_test_main():
     remote = deploy(logs, components)
     try:
         with capture_uart(remote, logs):
-            command = shlex.join(['sudo', '-n', 'bash', f'{remote}/ci/hardware-test.sh'])
+            limit = os.environ.get('FPGAGPU_DMA_CHANNEL_LIMIT', '2')
+            if limit not in ('1', '2'):
+                raise ValueError('DMA channel limit must be 1 or 2')
+            command = shlex.join(['sudo', '-n', 'env', f'FPGAGPU_DMA_CHANNEL_LIMIT={limit}',
+                                  'bash', f'{remote}/ci/hardware-test.sh'])
             run_logged(ssh + [command], 2400)
     finally:
         # Preserve remote logs even when a test or module load fails.
@@ -382,10 +389,19 @@ def hardware_test_main():
     names = ['dma-benchmark-comparison.csv', 'dma-benchmark-comparison.md',
              'dma-benchmark-environment.json']
     names += [f'dma-benchmark-{mode}.csv' for mode in ('sync', 'async-depth1', 'async-depth4')]
+    batch_run = (HERE / 'dma-batch.json').exists()
+    if batch_run:
+        names = ['dma-benchmark-environment.json', 'dma-batch-provenance.json', 'dma-kernel-reference.json']
     matrix_names = ['summary.md', 'metadata.json', 'results.jsonl']
     matrix_names += [f'{name}.csv' for name in ('matrix', 'workers', 'cpu', 'locks', 'kernel-stages', 'hardware')]
     names += ['dma-matrix/' + name for name in matrix_names]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
+        # Older historical harnesses do not produce the optional memory reports.
+        for prefix in ('dma-matrix', 'dma-feature-matrix'):
+            for name in (*matrix_names, 'channels.csv', 'memory.csv', 'tradeoffs.csv', 'tradeoffs.md'):
+                report_name = prefix + '/' + name
+                if report_name not in names and 'results/' + report_name in archive.getnames():
+                    names.append(report_name)
         for name in names:
             with archive.extractfile('results/' + name) as source:
                 (logs / name).parent.mkdir(parents=True, exist_ok=True)
@@ -393,8 +409,12 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-benchmark-comparison.md').read_text())
+            if not batch_run:
+                stream.write((logs / 'dma-benchmark-comparison.md').read_text())
             stream.write('\n' + (logs / 'dma-matrix/summary.md').read_text())
+            feature_summary = logs / 'dma-feature-matrix/tradeoffs.md'
+            if feature_summary.exists():
+                stream.write('\n' + feature_summary.read_text())
 
 
 def main():

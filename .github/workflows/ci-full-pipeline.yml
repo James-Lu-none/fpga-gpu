@@ -7,6 +7,10 @@ on:
       - 'release/**'
   workflow_dispatch:
     inputs:
+      build_only:
+        description: 'Build the bitstream without programming or testing the DUT'
+        type: boolean
+        default: false
       program_mode:
         description: 'FPGA target: SRAM or persistent configuration Flash'
         type: choice
@@ -16,9 +20,10 @@ on:
 permissions:
   contents: read
 
-# Hold the DUT reservation across power-on, loading and power-off jobs.
+# Builds without DUT access do not reserve the physical testbench.
+# Hardware runs still hold the reservation across power-on through power-off.
 concurrency:
-  group: fpga-testbench
+  group: ${{ inputs.build_only && format('fpga-build-{0}', github.ref) || 'fpga-testbench' }}
   cancel-in-progress: false
 
 jobs:
@@ -138,6 +143,7 @@ jobs:
 
   power-on:
     needs: bitstream
+    if: ${{ !inputs.build_only }}
     runs-on: [self-hosted, testbench]
     timeout-minutes: 5
     steps:

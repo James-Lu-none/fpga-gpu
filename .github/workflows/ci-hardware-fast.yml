@@ -10,11 +10,16 @@ on:
       bitstream_run_id:
         description: 'Target Run ID for bitstream'
         type: string
-        default: '46638284897'
+        default: '47012963061'
       bitstream_attempt:
         description: 'Target Run Attempt'
         type: string
         default: '1'
+      dma_channel_limit:
+        description: 'Usable DMA channels per direction on the same bitstream'
+        type: choice
+        options: ['2', '1']
+        default: '2'
       program_mode:
         description: 'FPGA target: SRAM or persistent configuration Flash'
         type: choice
@@ -44,12 +49,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test bitstream cache rules
-        run: python3 -m unittest discover -s ci -p test_bitstream_cache.py
+        run: |
+          python3 -m unittest discover -s ci -p test_dut.py
+          python3 -m unittest discover -s ci -p test_bitstream_cache.py
+          python3 -m unittest discover -s ci -p test_testbench_deploy.py
       - name: Restore fixed bitstream from local runner store
         id: restore-local
         continue-on-error: true
         env:
-          SOURCE_RUN_ID: ${{ inputs.bitstream_run_id || '45736258986' }}
+          SOURCE_RUN_ID: ${{ inputs.bitstream_run_id || '47012963061' }}
           SOURCE_RUN_ATTEMPT: ${{ inputs.bitstream_attempt || '1' }}
         run: |
           mkdir -p artifacts
@@ -60,7 +68,7 @@ jobs:
         if: steps.restore-local.outcome != 'success'
         uses: actions/download-artifact@v4
         with:
-          run-id: ${{ inputs.bitstream_run_id || '45736258986' }}
+          run-id: ${{ inputs.bitstream_run_id || '47012963061' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifacts/bitstream
           merge-multiple: true
@@ -182,6 +190,8 @@ jobs:
         with:
           submodules: recursive
       - name: Build driver and run hardware tests on DUT B
+        env:
+          FPGAGPU_DMA_CHANNEL_LIMIT: ${{ inputs.dma_channel_limit || '2' }}
         run: |
           mkdir -p artifacts/hardware-test
           set -o pipefail

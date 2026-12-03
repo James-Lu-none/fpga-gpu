@@ -19,6 +19,33 @@
 
 ## Process scaling matrix
 
+Focused `test/hw**` branches can include `ci/dma-batch.json` to select fixed
+operations per process and repeat bare runs. This bypasses the default profiled
+matrix/thread comparison after functional regressions. `ci/dma-batch.py` verifies
+every recorded KMD/UAPI source hash against `tests/dma-kernel-reference.json` and
+archives compiler, shared benchmark-source hashes and configuration. Historical
+sync-only branches skip unsupported async/profiling tests; they retain the real
+IRQ, DMA, OpenCL and unbind/rebind regressions.
+
+Submission time ends at the latest final successful ioctl return among the N
+processes. Full-batch time ends after all N*M operations complete/reap. Old sync
+returns mean completed, while new SUBMIT returns mean accepted. Both endpoints,
+remaining drain and actual backpressure are recorded; total throughput remains
+bytes divided by full-batch time. See the driver's `tests/DMA_BATCH.md`.
+
+After downloading both `hardware-test-reports` artifacts:
+
+```sh
+python3 ci/compare-dma-batches.py artifacts/dma-batch-old artifacts/dma-batch-new \
+  --output artifacts/dma-batch-comparison
+```
+
+The comparison rejects incomplete matrices, changed N/M/bytes, profiling enabled
+on one side, changed harness/compiler or different recorded kernel/PCIe/CPU
+settings. CSV retains every repetition. Markdown compares medians of batch
+submission and completion separately, including new sync as a regression control.
+An earlier submission endpoint does not establish higher DMA throughput.
+
 Hardware CI additionally runs 456 fixed-byte matrix cells with independent device
 contexts: 1/2/4/8/16 processes at 256 B, 4 KiB and 1 MiB, plus 32/64 processes at
 256 B and 4 KiB. All cells transfer exactly 32 MiB total across the processes.
@@ -61,3 +88,15 @@ B build dependencies:
 sudo apt-get install build-essential cmake clang-18 llvm-18-dev zlib1g-dev libzstd-dev \
   gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf linux-headers-$(uname -r) kmod
 ```
+
+## DMA observability
+
+The default matrix now also exports `memory.csv` and `tradeoffs.csv`/`.md`.
+A separate 144-cell `dma-feature-matrix/` compares bare runs with stages, locks,
+PMON, memory and all features independently at 1/16 processes, 4 KiB/1 MiB,
+sync/async-depth64 and H2C/C2H/duplex. The reports distinguish diagnostic overhead
+from bare async-versus-sync throughput, submission time and memory costs.
+Pinned references, user RSS/PSS, mappings, quota and requested kernel bytes are
+separate views with overlap; the driver documentation defines their boundaries.
+The hardware profiling smoke test checks all five modes and failed-request
+resource cleanup. These reports are collected into the real workflow artifact.
