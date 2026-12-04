@@ -89,6 +89,8 @@ run topology-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p t
 run matrix-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_matrix.py
 run sched-attribution-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_sched.py
 run native-profile-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_native.py
+run flamegraph-syntax 30 python3 -m py_compile "$driver/tests/run_dma_flame.py" "$driver/tests/test_dma_flame.py"
+run flamegraph-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_flame.py
 run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
 run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
@@ -175,7 +177,6 @@ assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
 PY
 # Dedicated CPU flame graph experiment, separate from the native/benchmark runs.
-run flamegraph-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_flame.py
 for variant in v1 v2 v3d8 v3d64; do
     coarse=0
     if [[ $variant == v1 ]]; then coarse=1; fi
