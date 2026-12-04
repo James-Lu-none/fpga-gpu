@@ -1,0 +1,78 @@
+name: Hardware Test (Existing Bitstream)
+
+on:
+  push:
+    branches:
+      - 'fast-test/hw**'
+  workflow_dispatch:
+    inputs:
+      dma_channel_limit:
+        description: 'Usable DMA channels per direction on the existing bitstream'
+        type: choice
+        options: ['2', '1']
+        default: '2'
+
+permissions:
+  contents: read
+
+# Reserve the physical DUT for the complete power-on, test and power-off cycle.
+concurrency:
+  group: fpga-testbench
+  cancel-in-progress: false
+
+jobs:
+  hardware-test-existing-bitstream:
+    runs-on: [self-hosted, testbench]
+    timeout-minutes: 250
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Power on DUT B and wait for SSH
+        run: |
+          mkdir -p artifacts/power-on
+          set -o pipefail
+          python3 -u ci/testbench.py smoke --power-action on 2>&1 | tee artifacts/power-on/power.log
+
+      - name: Preserve power-on diagnostics locally
+        if: always()
+        run: bash ci/local-artifacts.sh save power-on
+
+      # This intentionally trusts the bitstream already configured on the FPGA.
+      # There is no artifact download, checksum validation, FPGA programming or
+      # separate PCIe recovery/readiness stage in this workflow.
+      - name: Build driver and run hardware tests on DUT B
+        env:
+          FPGAGPU_DMA_CHANNEL_LIMIT: ${{ inputs.dma_channel_limit || '2' }}
+        run: |
+          mkdir -p artifacts/hardware-test
+          set -o pipefail
+          python3 -u ci/testbench.py hardware-test 2>&1 | tee artifacts/hardware-test/testing.log
+
+      - name: Preserve hardware test diagnostics locally
+        if: always()
+        run: bash ci/local-artifacts.sh save hardware-test
+
+      - name: Shut down DUT B and verify power is OFF
+        if: always()
+        run: |
+          mkdir -p artifacts/power-off
+          set -o pipefail
+          python3 -u ci/testbench.py shutdown 2>&1 | tee artifacts/power-off/power.log
+
+      - name: Preserve power-off diagnostics locally
+        if: always()
+        run: bash ci/local-artifacts.sh save power-off
+
+      - name: Upload hardware test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: existing-bitstream-hardware-test-reports-${{ github.run_attempt }}
+          path: |
+            artifacts/power-on/
+            artifacts/hardware-test/
+            artifacts/power-off/
+          retention-days: 7
+          if-no-files-found: warn
