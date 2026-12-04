@@ -200,10 +200,11 @@ import sys
 root = Path(sys.argv[1])
 lines = ['# DMA CPU flame graphs', '',
          '16 processes, H2C, 4 KiB / 1 GiB and 1 MiB / 4 GiB, fixed Gen2 x2, IRQ completion.',
-         'System-wide cpu-clock sampling at 199 Hz, frame-pointer call chains.',
+         'On-CPU: system-wide cpu-clock sampling at 199 Hz, frame-pointer call chains.',
+         'Off-CPU: bpftrace blocked switch-out to switch-in duration, scoped to DMA ioctl/worker; excludes FIFO residency.',
          'Whole-command window (setup/warmup/verification included); not off-CPU latency.',
-         '', '| Variant | Bytes | System samples | DMA samples | Module samples | Graphs |',
-         '|---|---:|---:|---:|---:|---|']
+         '', '| Variant | Bytes | System samples | DMA samples | Module samples | Blocked caller ms | Blocked worker ms | Graphs |',
+         '|---|---:|---:|---:|---:|---:|---:|---|']
 for v in ('v1','v2','v3d8','v3d64'):
     for size in (4096,1048576):
         d = root / f'flame-{v}' / f'b{size}'
@@ -211,7 +212,10 @@ for v in ('v1','v2','v3d8','v3d64'):
         for name in ('system','dma'):
             assert (d/f'{name}.svg').stat().st_size > 0
             assert (d/f'{name}.folded').stat().st_size > 0
+        off = json.loads((d/'offcpu/offcpu-summary.json').read_text())['role_ns']
+        assert (d/'offcpu/offcpu.svg').stat().st_size > 0
+        assert (d/'offcpu/offcpu.folded').stat().st_size > 0
         relative = d.relative_to(root)
-        lines.append(f"| {v} | {size} | {s['system_samples']} | {s['dma_samples']} | {s['module_samples']} | [DMA]({relative}/dma.svg), [system]({relative}/system.svg) |")
+        lines.append(f"| {v} | {size} | {s['system_samples']} | {s['dma_samples']} | {s['module_samples']} | {off['caller']/1e6:.2f} | {off['worker']/1e6:.2f} | [DMA]({relative}/dma.svg), [system]({relative}/system.svg), [off-CPU]({relative}/offcpu/offcpu.svg) |")
 (root/'dma-flame-summary.md').write_text('\n'.join(lines)+'\n')
 PY

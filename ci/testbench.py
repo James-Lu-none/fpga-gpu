@@ -387,20 +387,29 @@ def hardware_test_main():
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
-    # All native outputs stay in the raw archive; extract compact summaries.
-    names = ['dma-benchmark-environment.json', 'dma-native-summary.json', 'dma-native-summary.md']
-    for variant in ('v0','v1','v2','v3d8','v3d64'):
-        names += [f'native-{variant}/' + name for name in
-                  ('tool-versions.json','cpu-policies.json','native-profile-summary.json')]
+    # Preserve raw traces in the archive; expose compact reports and SVGs.
+    variants = ('v1', 'v2', 'v3d8', 'v3d64')
+    names = ['dma-benchmark-environment.json', 'dma-flame-summary.md']
+    for variant in variants:
+        names.append(f'flame-{variant}/metadata.json')
+        for size in (4096, 1048576):
+            cell = f'flame-{variant}/b{size}'
+            names += [f'{cell}/{name}' for name in (
+                'system.svg', 'dma.svg', 'system.folded', 'dma.folded',
+                'samples.json', 'workload.json', 'status.json',
+                'offcpu/offcpu.svg', 'offcpu/offcpu.folded',
+                'offcpu/offcpu-summary.json', 'offcpu/status.json')]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
             with archive.extractfile('results/' + name) as source:
-                (logs / name).parent.mkdir(parents=True, exist_ok=True)
-                (logs / name).write_bytes(source.read())
+                target = logs / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(source.read())
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-native-summary.md').read_text())
+            stream.write((logs / 'dma-flame-summary.md').read_text())
+            stream.write('\nDownload the hardware-test artifact for SVG graphs, folded stacks, and raw traces.\n')
 
 
 def main():
