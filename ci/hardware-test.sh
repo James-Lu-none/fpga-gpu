@@ -174,48 +174,44 @@ assert (pci / 'current_link_speed').read_text().strip().startswith('5.0 GT/s')
 assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
 PY
-# Each variant gets independent controlled bare/hardware runs and native tool
-# diagnostics. This is a profiler smoke suite, not the six-round evaluation.
-for variant in v0 v1 v2 v3d8 v3d64; do
+# Dedicated CPU flame graph experiment, separate from the native/benchmark runs.
+run flamegraph-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_flame.py
+for variant in v1 v2 v3d8 v3d64; do
     coarse=0
-    polling=0
-    case "$variant" in
-        v0) coarse=1; polling=1 ;;
-        v1) coarse=1 ;;
-    esac
-    run "native-$variant-unload" 30 rmmod fpgagpu_driver
+    if [[ $variant == v1 ]]; then coarse=1; fi
+    run "flame-$variant-unload" 30 rmmod fpgagpu_driver
     loaded=0
-    run "native-$variant-load" 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-        queue_mode=0 dma_channel_limit=2 dma_coarse_locking="$coarse" dma_polling="$polling"
+    run "flame-$variant-load" 30 insmod "$driver/driver/fpgagpu_driver.ko" \
+        queue_mode=0 dma_channel_limit=2 dma_coarse_locking="$coarse" dma_polling=0
     loaded=1
     for ((attempt=0; attempt<50; attempt++)); do
         [[ -e /dev/fpgagpu0 ]] && break
         sleep 0.2
     done
     [[ -e /dev/fpgagpu0 && -e ${resource%/resource0}/driver ]]
-    run "native-$variant-smoke" 120 ./test_dma
-    run_stream "native-$variant" 1800 python3 -u ./run_dma_native.py \
-        --variant "$variant" --output "$logs/native-$variant"
+    run "flame-$variant-smoke" 120 ./test_dma
+    run_stream "flame-$variant" 900 python3 -u ./run_dma_flame.py \
+        --variant "$variant" --output "$logs/flame-$variant"
 done
 python3 - "$logs" <<'PY'
 import json
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-variants = ('v0','v1','v2','v3d8','v3d64')
-records = [json.loads((root / f'native-{v}' / 'native-profile-summary.json').read_text())
-           for v in variants]
-assert all(r['variant'] == v and len(r['controlled']) == 4 for r,v in zip(records,variants))
-(root / 'dma-native-summary.json').write_text(json.dumps(records,indent=2)+'\n')
-lines = ['# Native Linux profiler validation', '',
-         'Fixed Gen2 x2 link, two channels per direction. Hardware-only KMD counters; one smoke repetition.',
-         'Perf/bpftrace/turbostat command windows include setup/warmup/validation. Trace attribution uses controlled gate.',
-         'Native-tool failures or unavailable features are reported, not treated as measured data.',
-         '', '| Variant | Perf caller | Perf system | Perf lock | bpftrace | turbostat | trace-cmd |',
-         '|---|---|---|---|---|---|---|']
-for row in records:
-    d=row['diagnostics']
-    keys=('perf-caller','perf-system','perf-lock','bpftrace-functions','turbostat','trace-cmd')
-    lines.append('| '+' | '.join([row['variant'],*[d[k]['status'] for k in keys]])+' |')
-(root / 'dma-native-summary.md').write_text('\n'.join(lines)+'\n')
+lines = ['# DMA CPU flame graphs', '',
+         '16 processes, H2C, 4 KiB / 1 GiB and 1 MiB / 4 GiB, fixed Gen2 x2, IRQ completion.',
+         'System-wide cpu-clock sampling at 199 Hz, frame-pointer call chains.',
+         'Whole-command window (setup/warmup/verification included); not off-CPU latency.',
+         '', '| Variant | Bytes | System samples | DMA samples | Module samples | Graphs |',
+         '|---|---:|---:|---:|---:|---|']
+for v in ('v1','v2','v3d8','v3d64'):
+    for size in (4096,1048576):
+        d = root / f'flame-{v}' / f'b{size}'
+        s = json.loads((d/'samples.json').read_text())
+        for name in ('system','dma'):
+            assert (d/f'{name}.svg').stat().st_size > 0
+            assert (d/f'{name}.folded').stat().st_size > 0
+        relative = d.relative_to(root)
+        lines.append(f"| {v} | {size} | {s['system_samples']} | {s['dma_samples']} | {s['module_samples']} | [DMA]({relative}/dma.svg), [system]({relative}/system.svg) |")
+(root/'dma-flame-summary.md').write_text('\n'.join(lines)+'\n')
 PY
