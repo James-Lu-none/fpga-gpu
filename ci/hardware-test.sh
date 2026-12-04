@@ -91,6 +91,9 @@ run sched-attribution-unit 30 python3 -m unittest discover -s "$driver/tests" -p
 run native-profile-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_native.py
 run flamegraph-syntax 30 python3 -m py_compile "$driver/tests/run_dma_flame.py" "$driver/tests/test_dma_flame.py"
 run flamegraph-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_flame.py
+run evaluation-syntax 30 python3 -m py_compile "$driver/tests/run_dma_evaluation.py" "$driver/tests/test_dma_evaluation.py"
+run evaluation-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_evaluation.py
+run evaluation-plan 30 python3 "$driver/tests/run_dma_evaluation.py" --output "$logs/dma-evaluation" --dry-run
 run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
 run batch-report-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_submission.py
 cd "$firmware"
@@ -149,7 +152,7 @@ environment = {
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
     'warmup_per_worker': 16,
-    'benchmark_modes': ['v0', 'v1', 'v2', 'v3d8', 'v3d64'],
+    'benchmark_modes': ['v2', 'v3d1', 'v3d2', 'v3d4', 'v3d8', 'v3d16', 'v3d32', 'v3d64'],
     'latency_scope': {'sync': 'complete ioctl', 'async': 'submit start through WAIT result'},
 }
 Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
@@ -176,47 +179,16 @@ assert (pci / 'current_link_speed').read_text().strip().startswith('5.0 GT/s')
 assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
 PY
-# Dedicated CPU flame graph experiment, separate from the native/benchmark runs.
-for variant in v1 v2 v3d8 v3d64; do
-    coarse=0
-    if [[ $variant == v1 ]]; then coarse=1; fi
-    run "flame-$variant-unload" 30 rmmod fpgagpu_driver
-    loaded=0
-    run "flame-$variant-load" 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-        queue_mode=0 dma_channel_limit=2 dma_coarse_locking="$coarse" dma_polling=0
-    loaded=1
-    for ((attempt=0; attempt<50; attempt++)); do
-        [[ -e /dev/fpgagpu0 ]] && break
-        sleep 0.2
-    done
-    [[ -e /dev/fpgagpu0 && -e ${resource%/resource0}/driver ]]
-    run "flame-$variant-smoke" 120 ./test_dma
-    run_stream "flame-$variant" 900 python3 -u ./run_dma_flame.py \
-        --variant "$variant" --output "$logs/flame-$variant"
+# Dedicated architecture/depth evaluation; same reduced-lock IRQ module for both APIs.
+run evaluation-unload 30 rmmod fpgagpu_driver
+loaded=0
+run evaluation-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
+    queue_mode=0 dma_channel_limit=2 dma_coarse_locking=0 dma_polling=0
+loaded=1
+for ((attempt=0; attempt<50; attempt++)); do
+    [[ -e /dev/fpgagpu0 ]] && break
+    sleep 0.2
 done
-python3 - "$logs" <<'PY'
-import json
-from pathlib import Path
-import sys
-root = Path(sys.argv[1])
-lines = ['# DMA CPU flame graphs', '',
-         '16 processes, H2C, 4 KiB / 1 GiB and 1 MiB / 4 GiB, fixed Gen2 x2, IRQ completion.',
-         'On-CPU: system-wide cpu-clock sampling at 199 Hz, frame-pointer call chains.',
-         'Off-CPU: bpftrace blocked switch-out to switch-in duration, scoped to DMA ioctl/worker; excludes FIFO residency.',
-         'Whole-command window (setup/warmup/verification included); not off-CPU latency.',
-         '', '| Variant | Bytes | System samples | DMA samples | Module samples | Blocked caller ms | Blocked worker ms | Graphs |',
-         '|---|---:|---:|---:|---:|---:|---:|---|']
-for v in ('v1','v2','v3d8','v3d64'):
-    for size in (4096,1048576):
-        d = root / f'flame-{v}' / f'b{size}'
-        s = json.loads((d/'samples.json').read_text())
-        for name in ('system','dma'):
-            assert (d/f'{name}.svg').stat().st_size > 0
-            assert (d/f'{name}.folded').stat().st_size > 0
-        off = json.loads((d/'offcpu/offcpu-summary.json').read_text())['role_ns']
-        assert (d/'offcpu/offcpu.svg').stat().st_size > 0
-        assert (d/'offcpu/offcpu.folded').stat().st_size > 0
-        relative = d.relative_to(root)
-        lines.append(f"| {v} | {size} | {s['system_samples']} | {s['dma_samples']} | {s['module_samples']} | {off['caller']/1e6:.2f} | {off['worker']/1e6:.2f} | [DMA]({relative}/dma.svg), [system]({relative}/system.svg), [off-CPU]({relative}/offcpu/offcpu.svg) |")
-(root/'dma-flame-summary.md').write_text('\n'.join(lines)+'\n')
-PY
+[[ -e /dev/fpgagpu0 ]]
+run evaluation-smoke 120 ./test_dma
+run_stream dma-evaluation 10800 python3 -u ./run_dma_evaluation.py --output "$logs/dma-evaluation"

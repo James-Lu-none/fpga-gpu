@@ -387,18 +387,11 @@ def hardware_test_main():
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
-    # Preserve raw traces in the archive; expose compact reports and SVGs.
-    variants = ('v1', 'v2', 'v3d8', 'v3d64')
-    names = ['dma-benchmark-environment.json', 'dma-flame-summary.md']
-    for variant in variants:
-        names.append(f'flame-{variant}/metadata.json')
-        for size in (4096, 1048576):
-            cell = f'flame-{variant}/b{size}'
-            names += [f'{cell}/{name}' for name in (
-                'system.svg', 'dma.svg', 'system.folded', 'dma.folded',
-                'samples.json', 'workload.json', 'status.json',
-                'offcpu/offcpu.svg', 'offcpu/offcpu.folded',
-                'offcpu/offcpu-summary.json', 'offcpu/status.json')]
+    # Extract only the compact evaluation reports; retain raw traces in the archive.
+    names = ['dma-benchmark-environment.json'] + [
+        'dma-evaluation/' + name for name in (
+            'metadata.json', 'dma-evaluation-runs.csv', 'dma-evaluation-summary.csv',
+            'dma-evaluation-comparisons.csv', 'dma-evaluation-summary.md', 'results.jsonl')]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
             with archive.extractfile('results/' + name) as source:
@@ -408,8 +401,8 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-flame-summary.md').read_text())
-            stream.write('\nDownload the hardware-test artifact for SVG graphs, folded stacks, and raw traces.\n')
+            stream.write((logs / 'dma-evaluation/dma-evaluation-summary.md').read_text())
+            stream.write('\nDownload the hardware-test artifact for CSV reports and raw traces.\n')
 
 
 def main():
