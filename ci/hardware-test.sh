@@ -192,5 +192,6 @@ for ((attempt=0; attempt<50; attempt++)); do
 done
 [[ -e /dev/fpgagpu0 ]]
 run evaluation-smoke 120 ./test_dma
-run_stream dma-reuse 1200 python3 -u ./run_dma_reuse.py --output "$logs/dma-reuse"
+run_stream dma-reuse-p1 1200 python3 -u ./run_dma_reuse.py --processes 1 --output "$logs/dma-reuse-p1"
+run_stream dma-reuse-p16 1200 python3 -u ./run_dma_reuse.py --processes 16 --output "$logs/dma-reuse-p16"
 run_stream dma-evaluation 10800 python3 -u ./run_dma_evaluation.py --output "$logs/dma-evaluation"

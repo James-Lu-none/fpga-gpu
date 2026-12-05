@@ -389,7 +389,9 @@ def hardware_test_main():
 
     # Extract only the compact evaluation reports; retain raw traces in the archive.
     names = ['dma-benchmark-environment.json'] + [
-        'dma-reuse/' + name for name in (
+        f'dma-reuse-p{processes}/' + name
+        for processes in (1, 16)
+        for name in (
             'metadata.json', 'dma-reuse-runs.csv', 'dma-reuse-summary.csv',
             'dma-reuse-summary.md')] + [
         'dma-evaluation/' + name for name in (
@@ -404,8 +406,9 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-reuse/dma-reuse-summary.md').read_text())
-            stream.write('\n')
+            for processes in (1, 16):
+                stream.write((logs / f'dma-reuse-p{processes}/dma-reuse-summary.md').read_text())
+                stream.write('\n')
             stream.write((logs / 'dma-evaluation/dma-evaluation-summary.md').read_text())
             stream.write('\nDownload the hardware-test artifact for CSV reports and raw traces.\n')
 
