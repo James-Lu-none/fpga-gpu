@@ -387,18 +387,15 @@ def hardware_test_main():
             log(f'WARNING: DUT results collection failed; remote workspace: {remote}')
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
-    # Extract only the compact evaluation reports; retain raw traces in the archive.
-    reuse_directories = ('dma-reuse-p1', 'dma-reuse-p16', 'dma-reuse-p16-ch1',
-                         'dma-reuse-p16-ch1-yield', 'dma-reuse-p16-ch1-poll')
+    # Compact reports and SVGs for direct artifact access; raw data in DUT archive.
     names = ['dma-benchmark-environment.json'] + [
-        directory + '/' + name
-        for directory in reuse_directories
-        for name in (
-            'metadata.json', 'dma-reuse-runs.csv', 'dma-reuse-summary.csv',
-            'dma-reuse-summary.md')] + [
-        'dma-evaluation/' + name for name in (
-            'metadata.json', 'dma-evaluation-runs.csv', 'dma-evaluation-summary.csv',
-            'dma-evaluation-comparisons.csv', 'dma-evaluation-summary.md', 'results.jsonl')]
+        'dma-dispatch/' + name for name in (
+            'metadata.json', 'dma-dispatch-summary.md', 'dispatch-stage-summary.csv',
+            'dispatch-phase-summary.csv', 'dispatch-gaps.csv', 'dispatch-requests.csv',
+            'event-counts.json', 'representative-pairs.json', 'instrumentation-impact.json',
+            'v2-timeline.svg', 'v3d1-timeline.svg', 'dma-dispatch.bt',
+            'baseline/dma-reuse-summary.csv', 'baseline/dma-reuse-runs.csv',
+            'traced/dma-reuse-summary.csv', 'traced/dma-reuse-runs.csv')]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
             with archive.extractfile('results/' + name) as source:
@@ -408,11 +405,8 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            for directory in reuse_directories:
-                stream.write((logs / directory / 'dma-reuse-summary.md').read_text())
-                stream.write('\n')
-            stream.write((logs / 'dma-evaluation/dma-evaluation-summary.md').read_text())
-            stream.write('\nDownload the hardware-test artifact for CSV reports and raw traces.\n')
+            stream.write((logs / 'dma-dispatch/dma-dispatch-summary.md').read_text())
+            stream.write('\nDownload the hardware-test artifact for measured timeline SVGs, per-request CSV and raw events.\n')
 
 
 def main():

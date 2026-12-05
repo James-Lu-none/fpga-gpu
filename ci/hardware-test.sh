@@ -93,6 +93,8 @@ run flamegraph-syntax 30 python3 -m py_compile "$driver/tests/run_dma_flame.py" 
 run flamegraph-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_flame.py
 run evaluation-syntax 30 python3 -m py_compile "$driver/tests/run_dma_evaluation.py" "$driver/tests/test_dma_evaluation.py"
 run reuse-syntax 30 python3 -m py_compile "$driver/tests/run_dma_reuse.py"
+run dispatch-syntax 30 python3 -m py_compile "$driver/tests/run_dma_dispatch.py" "$driver/tests/dma_dispatch_report.py" "$driver/tests/test_dma_dispatch.py"
+run dispatch-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_dispatch.py
 run evaluation-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_evaluation.py
 run evaluation-plan 30 python3 "$driver/tests/run_dma_evaluation.py" --output "$logs/dma-evaluation" --dry-run
 run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
@@ -153,7 +155,9 @@ environment = {
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
     'warmup_per_worker': 16,
-    'benchmark_modes': ['v2', 'v3d1', 'v3d2', 'v3d4', 'v3d8', 'v3d16', 'v3d32', 'v3d64'],
+    'benchmark_modes': ['v2', 'v3d1'],
+    'focused_usable_channels': 1,
+    'focused_measurement': 'same-buffer PMON baseline and bpftrace lifecycle/scheduler markers',
     'latency_scope': {'sync': 'complete ioctl', 'async': 'submit start through WAIT result'},
 }
 Path(sys.argv[2]).write_text(json.dumps(environment, indent=2) + '\n')
@@ -180,60 +184,16 @@ assert (pci / 'current_link_speed').read_text().strip().startswith('5.0 GT/s')
 assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
 PY
-# Dedicated architecture/depth evaluation; same reduced-lock IRQ module for both APIs.
-run evaluation-unload 30 rmmod fpgagpu_driver
+# Focused one-channel dispatch experiment, existing bitstream.
+run dispatch-unload 30 rmmod fpgagpu_driver
 loaded=0
-run evaluation-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-    queue_mode=0 dma_channel_limit=2 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=0
+run dispatch-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
+    queue_mode=0 dma_channel_limit=1 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=0 dma_dispatch_trace=0
 loaded=1
 for ((attempt=0; attempt<50; attempt++)); do
     [[ -e /dev/fpgagpu0 ]] && break
     sleep 0.2
 done
 [[ -e /dev/fpgagpu0 ]]
-run evaluation-smoke 120 ./test_dma
-run_stream dma-reuse-p1 1200 python3 -u ./run_dma_reuse.py --processes 1 --output "$logs/dma-reuse-p1"
-run_stream dma-reuse-p16 1200 python3 -u ./run_dma_reuse.py --processes 16 --rounds 6 --release-ablation --output "$logs/dma-reuse-p16"
-
-# One-channel control: distinguish executor effects from two-engine PCIe contention.
-run ch1-unload 30 rmmod fpgagpu_driver
-loaded=0
-run ch1-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-    queue_mode=0 dma_channel_limit=1 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=0
-loaded=1
-for ((attempt=0; attempt<50; attempt++)); do
-    [[ -e /dev/fpgagpu0 ]] && break
-    sleep 0.2
-done
-[[ -e /dev/fpgagpu0 ]]
-run_stream dma-reuse-p16-ch1 1200 python3 -u ./run_dma_reuse.py --processes 16 --output "$logs/dma-reuse-p16-ch1"
-run_stream dma-reuse-p16-ch1-yield 1200 python3 -u ./run_dma_reuse.py --processes 16 --rounds 6 \
-    --worker-yield-ablation --output "$logs/dma-reuse-p16-ch1-yield"
-
-# Polling control: remove IRQ completion sleep/wakeup while preserving one engine.
-run ch1-poll-unload 30 rmmod fpgagpu_driver
-loaded=0
-run ch1-poll-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-    queue_mode=0 dma_channel_limit=1 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=1
-loaded=1
-for ((attempt=0; attempt<50; attempt++)); do
-    [[ -e /dev/fpgagpu0 ]] && break
-    sleep 0.2
-done
-[[ -e /dev/fpgagpu0 ]]
-run_stream dma-reuse-p16-ch1-poll 1200 python3 -u ./run_dma_reuse.py --processes 16 \
-    --output "$logs/dma-reuse-p16-ch1-poll"
-
-# Restore the original two-channel topology for the full evaluation matrix.
-run ch2-unload 30 rmmod fpgagpu_driver
-loaded=0
-run ch2-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-    queue_mode=0 dma_channel_limit=2 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=0
-loaded=1
-for ((attempt=0; attempt<50; attempt++)); do
-    [[ -e /dev/fpgagpu0 ]] && break
-    sleep 0.2
-done
-[[ -e /dev/fpgagpu0 ]]
-run evaluation-resmoke 120 ./test_dma
-run_stream dma-evaluation 10800 python3 -u ./run_dma_evaluation.py --output "$logs/dma-evaluation"
+run dispatch-smoke 120 ./test_dma
+run_stream dma-dispatch 2100 python3 -u ./run_dma_dispatch.py --output "$logs/dma-dispatch"
