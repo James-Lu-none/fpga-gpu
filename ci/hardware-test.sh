@@ -184,7 +184,7 @@ PY
 run evaluation-unload 30 rmmod fpgagpu_driver
 loaded=0
 run evaluation-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-    queue_mode=0 dma_channel_limit=2 dma_coarse_locking=0 dma_polling=0
+    queue_mode=0 dma_channel_limit=2 dma_coarse_locking=0 dma_sync_release_locked=0 dma_polling=0
 loaded=1
 for ((attempt=0; attempt<50; attempt++)); do
     [[ -e /dev/fpgagpu0 ]] && break
@@ -193,5 +193,5 @@ done
 [[ -e /dev/fpgagpu0 ]]
 run evaluation-smoke 120 ./test_dma
 run_stream dma-reuse-p1 1200 python3 -u ./run_dma_reuse.py --processes 1 --output "$logs/dma-reuse-p1"
-run_stream dma-reuse-p16 1200 python3 -u ./run_dma_reuse.py --processes 16 --output "$logs/dma-reuse-p16"
+run_stream dma-reuse-p16 1200 python3 -u ./run_dma_reuse.py --processes 16 --rounds 6 --release-ablation --output "$logs/dma-reuse-p16"
 run_stream dma-evaluation 10800 python3 -u ./run_dma_evaluation.py --output "$logs/dma-evaluation"
