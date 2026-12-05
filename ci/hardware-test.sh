@@ -210,6 +210,20 @@ run_stream dma-reuse-p16-ch1 1200 python3 -u ./run_dma_reuse.py --processes 16 -
 run_stream dma-reuse-p16-ch1-yield 1200 python3 -u ./run_dma_reuse.py --processes 16 --rounds 6 \
     --worker-yield-ablation --output "$logs/dma-reuse-p16-ch1-yield"
 
+# Polling control: remove IRQ completion sleep/wakeup while preserving one engine.
+run ch1-poll-unload 30 rmmod fpgagpu_driver
+loaded=0
+run ch1-poll-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
+    queue_mode=0 dma_channel_limit=1 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=1
+loaded=1
+for ((attempt=0; attempt<50; attempt++)); do
+    [[ -e /dev/fpgagpu0 ]] && break
+    sleep 0.2
+done
+[[ -e /dev/fpgagpu0 ]]
+run_stream dma-reuse-p16-ch1-poll 1200 python3 -u ./run_dma_reuse.py --processes 16 \
+    --output "$logs/dma-reuse-p16-ch1-poll"
+
 # Restore the original two-channel topology for the full evaluation matrix.
 run ch2-unload 30 rmmod fpgagpu_driver
 loaded=0

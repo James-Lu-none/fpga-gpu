@@ -389,7 +389,7 @@ def hardware_test_main():
 
     # Extract only the compact evaluation reports; retain raw traces in the archive.
     reuse_directories = ('dma-reuse-p1', 'dma-reuse-p16', 'dma-reuse-p16-ch1',
-                         'dma-reuse-p16-ch1-yield')
+                         'dma-reuse-p16-ch1-yield', 'dma-reuse-p16-ch1-poll')
     names = ['dma-benchmark-environment.json'] + [
         directory + '/' + name
         for directory in reuse_directories
