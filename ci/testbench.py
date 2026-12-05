@@ -388,7 +388,8 @@ def hardware_test_main():
         # The workspace remains on B for inspection until its /tmp is cleaned.
 
     # Extract only the compact evaluation reports; retain raw traces in the archive.
-    reuse_directories = ('dma-reuse-p1', 'dma-reuse-p16', 'dma-reuse-p16-ch1')
+    reuse_directories = ('dma-reuse-p1', 'dma-reuse-p16', 'dma-reuse-p16-ch1',
+                         'dma-reuse-p16-ch1-yield')
     names = ['dma-benchmark-environment.json'] + [
         directory + '/' + name
         for directory in reuse_directories
