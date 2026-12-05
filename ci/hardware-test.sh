@@ -92,6 +92,7 @@ run native-profile-unit 30 python3 -m unittest discover -s "$driver/tests" -p te
 run flamegraph-syntax 30 python3 -m py_compile "$driver/tests/run_dma_flame.py" "$driver/tests/test_dma_flame.py"
 run flamegraph-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_flame.py
 run evaluation-syntax 30 python3 -m py_compile "$driver/tests/run_dma_evaluation.py" "$driver/tests/test_dma_evaluation.py"
+run reuse-syntax 30 python3 -m py_compile "$driver/tests/run_dma_reuse.py"
 run evaluation-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_evaluation.py
 run evaluation-plan 30 python3 "$driver/tests/run_dma_evaluation.py" --output "$logs/dma-evaluation" --dry-run
 run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py
@@ -191,4 +192,5 @@ for ((attempt=0; attempt<50; attempt++)); do
 done
 [[ -e /dev/fpgagpu0 ]]
 run evaluation-smoke 120 ./test_dma
+run_stream dma-reuse 1200 python3 -u ./run_dma_reuse.py --output "$logs/dma-reuse"
 run_stream dma-evaluation 10800 python3 -u ./run_dma_evaluation.py --output "$logs/dma-evaluation"
