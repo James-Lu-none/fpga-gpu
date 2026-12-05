@@ -95,6 +95,8 @@ run evaluation-syntax 30 python3 -m py_compile "$driver/tests/run_dma_evaluation
 run reuse-syntax 30 python3 -m py_compile "$driver/tests/run_dma_reuse.py"
 run dispatch-syntax 30 python3 -m py_compile "$driver/tests/run_dma_dispatch.py" "$driver/tests/dma_dispatch_report.py" "$driver/tests/test_dma_dispatch.py"
 run dispatch-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_dispatch.py
+run wakeup-syntax 30 python3 -m py_compile "$driver/tests/dma_wakeup_report.py" "$driver/tests/test_dma_wakeup.py"
+run wakeup-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_wakeup.py
 run evaluation-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_evaluation.py
 run evaluation-plan 30 python3 "$driver/tests/run_dma_evaluation.py" --output "$logs/dma-evaluation" --dry-run
 run observability-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_observability.py

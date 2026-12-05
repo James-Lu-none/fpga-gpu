@@ -394,6 +394,7 @@ def hardware_test_main():
             'dispatch-phase-summary.csv', 'dispatch-gaps.csv', 'dispatch-requests.csv',
             'event-counts.json', 'representative-pairs.json', 'instrumentation-impact.json',
             'v2-timeline.svg', 'v3d1-timeline.svg', 'dma-dispatch.bt',
+            'wakeup-pairs.csv', 'wakeup-summary.csv', 'wakeup-summary.md',
             'baseline/dma-reuse-summary.csv', 'baseline/dma-reuse-runs.csv',
             'traced/dma-reuse-summary.csv', 'traced/dma-reuse-runs.csv')]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
@@ -406,6 +407,7 @@ def hardware_test_main():
     if summary:
         with open(summary, 'a') as stream:
             stream.write((logs / 'dma-dispatch/dma-dispatch-summary.md').read_text())
+            stream.write('\n' + (logs / 'dma-dispatch/wakeup-summary.md').read_text())
             stream.write('\nDownload the hardware-test artifact for measured timeline SVGs, per-request CSV and raw events.\n')
 
 
