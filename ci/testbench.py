@@ -397,11 +397,13 @@ def hardware_test_main():
             'wakeup-pairs.csv', 'wakeup-summary.csv', 'wakeup-summary.md',
             'baseline/dma-reuse-summary.csv', 'baseline/dma-reuse-runs.csv',
             'traced/dma-reuse-summary.csv', 'traced/dma-reuse-runs.csv')]
-    names += ['dma-evaluation/' + name for name in (
-        'metadata.json', 'dma-evaluation-runs.csv', 'dma-evaluation-summary.csv',
-        'dma-evaluation-comparisons.csv', 'dma-evaluation-summary.md', 'results.jsonl')]
     names += ['dma-reuse-p16-ch2/' + name for name in (
         'dma-reuse-summary.csv', 'dma-reuse-runs.csv', 'dma-reuse-summary.md')]
+    names += [f'dma-dispatch-hist-{variant}/' + name
+              for variant in ('v1', 'v2', 'v3')
+              for name in ('metadata.json', 'histograms.txt',
+                           'dispatch-stage-summary.csv', 'dispatch-stage-summary.json',
+                           'dispatch-stage-summary.md')]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
             with archive.extractfile('results/' + name) as source:
@@ -411,8 +413,9 @@ def hardware_test_main():
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as stream:
-            stream.write((logs / 'dma-evaluation/dma-evaluation-summary.md').read_text() + '\n\n')
             stream.write((logs / 'dma-reuse-p16-ch2/dma-reuse-summary.md').read_text() + '\n\n')
+            for variant in ('v1', 'v2', 'v3'):
+                stream.write((logs / f'dma-dispatch-hist-{variant}/dispatch-stage-summary.md').read_text() + '\n\n')
             stream.write((logs / 'dma-dispatch/dma-dispatch-summary.md').read_text())
             stream.write('\n' + (logs / 'dma-dispatch/wakeup-summary.md').read_text())
             stream.write('\nDownload the hardware-test artifact for measured timeline SVGs, per-request CSV and raw events.\n')
