@@ -93,6 +93,8 @@ run flamegraph-syntax 30 python3 -m py_compile "$driver/tests/run_dma_flame.py" 
 run flamegraph-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_flame.py
 run evaluation-syntax 30 python3 -m py_compile "$driver/tests/run_dma_evaluation.py" "$driver/tests/test_dma_evaluation.py"
 run reuse-syntax 30 python3 -m py_compile "$driver/tests/run_dma_reuse.py"
+run affinity-syntax 30 python3 -m py_compile "$driver/tests/dma_affinity_policy.py" "$driver/tests/run_dma_affinity.py"
+run affinity-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_affinity.py
 run dispatch-syntax 30 python3 -m py_compile "$driver/tests/run_dma_dispatch.py" "$driver/tests/dma_dispatch_report.py" "$driver/tests/test_dma_dispatch.py"
 run dispatch-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_dispatch.py
 run dispatch-hist-syntax 30 python3 -m py_compile "$driver/tests/run_dma_dispatch_hist.py" "$driver/tests/dma_dispatch_hist_report.py" "$driver/tests/test_dma_dispatch_hist.py"
@@ -189,24 +191,10 @@ assert (pci / 'current_link_speed').read_text().strip().startswith('5.0 GT/s')
 assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
 PY
-# Final V3: same reduced-lock IRQ driver, two channels, all queue depths.
-run evaluation-unload 30 rmmod fpgagpu_driver
+# V4 uses a single H2C engine to isolate IRQ-to-worker placement.
+run affinity-unload 30 rmmod fpgagpu_driver
 loaded=0
-run evaluation-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-    queue_mode=0 dma_channel_limit=2 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=0 dma_dispatch_trace=0
-loaded=1
-for ((attempt=0; attempt<50; attempt++)); do
-    [[ -e /dev/fpgagpu0 ]] && break
-    sleep 0.2
-done
-[[ -e /dev/fpgagpu0 ]]
-run evaluation-smoke 120 ./test_dma
-run_stream dma-reuse-p16-ch2 900 python3 -u ./run_dma_reuse.py --rounds 2 --processes 16 --output "$logs/dma-reuse-p16-ch2"
-
-# Focused one-channel dispatch experiment, existing bitstream.
-run dispatch-unload 30 rmmod fpgagpu_driver
-loaded=0
-run dispatch-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
+run affinity-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
     queue_mode=0 dma_channel_limit=1 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=0 dma_dispatch_trace=0
 loaded=1
 for ((attempt=0; attempt<50; attempt++)); do
@@ -214,32 +202,5 @@ for ((attempt=0; attempt<50; attempt++)); do
     sleep 0.2
 done
 [[ -e /dev/fpgagpu0 ]]
-run dispatch-smoke 120 ./test_dma
-run_stream dma-dispatch 2100 python3 -u ./run_dma_dispatch.py --output "$logs/dma-dispatch"
-
-# Kernel-aggregated linear histograms: one variant per tracing session. V2 and
-# V3 share the current reduced-lock module; V1 requires a coarse-lock reload.
-dispatch_hist_repetitions=${FPGAGPU_DISPATCH_HIST_REPETITIONS:-4}
-dispatch_hist_work=(./benchmark_dma_process --processes 16 --bytes 1048576 \
-    --total-bytes 4294967296 --mode h2c --depth 1 --warmup 16)
-run_stream dma-dispatch-hist-v2 1800 python3 -u ./run_dma_dispatch_hist.py \
-    --variant v2 --output "$logs/dma-dispatch-hist-v2" \
-    --repetitions "$dispatch_hist_repetitions" -- "${dispatch_hist_work[@]}"
-run_stream dma-dispatch-hist-v3 1800 python3 -u ./run_dma_dispatch_hist.py \
-    --variant v3 --output "$logs/dma-dispatch-hist-v3" \
-    --repetitions "$dispatch_hist_repetitions" -- "${dispatch_hist_work[@]}" --async
-
-run dispatch-hist-v1-unload 30 rmmod fpgagpu_driver
-loaded=0
-run dispatch-hist-v1-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
-    queue_mode=0 dma_channel_limit=1 dma_coarse_locking=1 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=0 dma_dispatch_trace=0
-loaded=1
-for ((attempt=0; attempt<50; attempt++)); do
-    [[ -e /dev/fpgagpu0 ]] && break
-    sleep 0.2
-done
-[[ -e /dev/fpgagpu0 ]]
-run dispatch-hist-v1-smoke 120 ./test_dma
-run_stream dma-dispatch-hist-v1 1800 python3 -u ./run_dma_dispatch_hist.py \
-    --variant v1 --output "$logs/dma-dispatch-hist-v1" \
-    --repetitions "$dispatch_hist_repetitions" -- "${dispatch_hist_work[@]}"
+run affinity-smoke 120 ./test_dma
+run_stream dma-affinity 3400 python3 -u ./run_dma_affinity.py --pci "$(basename "$(dirname "$resource")")" --output "$logs/dma-affinity"
