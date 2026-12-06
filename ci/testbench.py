@@ -390,7 +390,7 @@ def hardware_test_main():
     # Compact V4 reports for direct artifact access; raw events in DUT archive.
     names = ['dma-benchmark-environment.json'] + [
         'dma-affinity/' + name for name in (
-            'plan.json', 'optional-probes.json', 'affinity.bt',
+            'plan.json', 'optional-probes.json', 'affinity.bt', 'trace-coverage.json',
             'affinity-summary.md', 'affinity-stage-summary.csv',
             'affinity-wall-summary.csv', 'affinity-gaps.csv',
             'baseline/dma-reuse-runs.csv', 'traced/dma-reuse-runs.csv')]
@@ -404,7 +404,7 @@ def hardware_test_main():
     if summary:
         with open(summary, 'a') as stream:
             stream.write((logs / 'dma-affinity/affinity-summary.md').read_text())
-            stream.write('\nDownload the hardware-test artifact for raw scheduler, optional power/IPI events and per-phase counters.\n')
+            stream.write('\nDownload the hardware-test artifact for raw scheduler events and per-phase idle/energy/IPI counters.\n')
 
 
 def main():
