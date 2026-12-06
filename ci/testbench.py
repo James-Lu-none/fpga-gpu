@@ -393,6 +393,7 @@ def hardware_test_main():
             'plan.json', 'optional-probes.json', 'affinity.bt', 'trace-coverage.json',
             'affinity-summary.md', 'affinity-stage-summary.csv',
             'affinity-wall-summary.csv', 'affinity-gaps.csv',
+            'affinity-phase-energy.csv', 'affinity-idle-summary.csv',
             'baseline/dma-reuse-runs.csv', 'traced/dma-reuse-runs.csv')]
     with tarfile.open(logs / 'dut-results.tar.gz') as archive:
         for name in names:
