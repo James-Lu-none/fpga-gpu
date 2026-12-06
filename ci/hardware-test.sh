@@ -157,7 +157,8 @@ environment = {
     'pci_link_speed': read(pci / 'current_link_speed'),
     'pci_link_width': read(pci / 'current_link_width'),
     'warmup_per_worker': 16,
-    'benchmark_modes': ['v2', 'v3d1'],
+    'benchmark_modes': ['v2', 'v3d1', 'v3d2', 'v3d4', 'v3d8', 'v3d16', 'v3d32', 'v3d64'],
+    'v3_release_context': 'WAIT caller; close/remove fallback',
     'focused_usable_channels': 1,
     'focused_measurement': 'same-buffer PMON baseline and bpftrace lifecycle/scheduler markers',
     'latency_scope': {'sync': 'complete ioctl', 'async': 'submit start through WAIT result'},
@@ -186,6 +187,21 @@ assert (pci / 'current_link_speed').read_text().strip().startswith('5.0 GT/s')
 assert all(int(topology[k]) == 2 for k in
     ('h2c_channels', 'c2h_channels', 'h2c_usable', 'c2h_usable')), topology
 PY
+# Final V3: same reduced-lock IRQ driver, two channels, all queue depths.
+run evaluation-unload 30 rmmod fpgagpu_driver
+loaded=0
+run evaluation-load 30 insmod "$driver/driver/fpgagpu_driver.ko" \
+    queue_mode=0 dma_channel_limit=2 dma_coarse_locking=0 dma_sync_release_locked=0 dma_worker_yield_each=0 dma_polling=0 dma_dispatch_trace=0
+loaded=1
+for ((attempt=0; attempt<50; attempt++)); do
+    [[ -e /dev/fpgagpu0 ]] && break
+    sleep 0.2
+done
+[[ -e /dev/fpgagpu0 ]]
+run evaluation-smoke 120 ./test_dma
+run_stream dma-evaluation 10800 python3 -u ./run_dma_evaluation.py --output "$logs/dma-evaluation"
+run_stream dma-reuse-p16-ch2 900 python3 -u ./run_dma_reuse.py --rounds 2 --processes 16 --output "$logs/dma-reuse-p16-ch2"
+
 # Focused one-channel dispatch experiment, existing bitstream.
 run dispatch-unload 30 rmmod fpgagpu_driver
 loaded=0
