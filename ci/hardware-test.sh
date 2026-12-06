@@ -95,6 +95,8 @@ run evaluation-syntax 30 python3 -m py_compile "$driver/tests/run_dma_evaluation
 run reuse-syntax 30 python3 -m py_compile "$driver/tests/run_dma_reuse.py"
 run affinity-syntax 30 python3 -m py_compile "$driver/tests/dma_affinity_policy.py" "$driver/tests/run_dma_affinity.py"
 run affinity-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_affinity.py
+run overview-syntax 30 python3 -m py_compile "$driver/tests/dma_overview_report.py"
+run overview-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_overview.py
 run dispatch-syntax 30 python3 -m py_compile "$driver/tests/run_dma_dispatch.py" "$driver/tests/dma_dispatch_report.py" "$driver/tests/test_dma_dispatch.py"
 run dispatch-unit 30 python3 -m unittest discover -s "$driver/tests" -p test_dma_dispatch.py
 run dispatch-hist-syntax 30 python3 -m py_compile "$driver/tests/run_dma_dispatch_hist.py" "$driver/tests/dma_dispatch_hist_report.py" "$driver/tests/test_dma_dispatch_hist.py"
@@ -203,4 +205,4 @@ for ((attempt=0; attempt<50; attempt++)); do
 done
 [[ -e /dev/fpgagpu0 ]]
 run affinity-smoke 120 ./test_dma
-run_stream dma-affinity 3400 python3 -u ./run_dma_affinity.py --pci "$(basename "$(dirname "$resource")")" --qos-sweep --output "$logs/dma-affinity"
+run_stream dma-affinity 3400 python3 -u ./run_dma_affinity.py --pci "$(basename "$(dirname "$resource")")" --overview --output "$logs/dma-affinity"
