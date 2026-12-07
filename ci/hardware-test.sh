@@ -203,4 +203,4 @@ for ((attempt=0; attempt<50; attempt++)); do
 done
 [[ -e /dev/fpgagpu0 ]]
 run affinity-smoke 120 ./test_dma
-run_stream dma-affinity 3400 python3 -u ./run_dma_affinity.py --pci "$(basename "$(dirname "$resource")")" --qos-sweep --output "$logs/dma-affinity"
+run_stream dma-affinity 3400 python3 -u ./run_dma_affinity.py --pci "$(basename "$(dirname "$resource")")" --qos-boundary-sweep --output "$logs/dma-affinity"
